@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+server/node_modules/
+client/node_modules/
+
+# Environment files
+.env
+.env.local
+server/.env
+server/.env.local
+client/.env
+client/.env.local
+
+# Build outputs
+client/dist/
+coverage/
+
+# Uploads (keep folder via .gitkeep)
+server/uploads/*
+!server/uploads/.gitkeep
+
+# OS & editor artifacts
+.DS_Store
+*.log
+npm-debug.log*
