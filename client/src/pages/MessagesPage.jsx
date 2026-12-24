@@ -287,10 +287,10 @@ export default function MessagesPage() {
                           onDoubleClick={() => {
                             if (!m.optimistic) reactToMessage(m._id, '❤️', selectedId);
                           }}
-                          className={`rounded-[22px] px-4 py-2.5 text-sm leading-snug cursor-pointer select-text ${
+                          className={`rounded-[16px] px-4 py-2 text-[14px] leading-snug cursor-pointer select-text ${
                             mine
-                              ? 'ig-dm-sent text-white'
-                              : 'bg-[#EFEFEF] dark:bg-[#262626] text-[#262626] dark:text-white'
+                              ? 'bg-[var(--color-accent)] text-[var(--color-text-inverse)]'
+                              : 'bg-[var(--color-bg-hover)] text-[var(--color-text)]'
                           }`}
                         >
                           {m.image && (

@@ -4,14 +4,18 @@ import { MotionConfig } from 'framer-motion';
 import Lenis from 'lenis';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import ErrorBoundary from './components/ErrorBoundary';
+import { BrandMark } from './components/ui';
 import Layout from './components/Layout';
 import AuthPage from './pages/AuthPage';
 import FeedPage from './pages/FeedPage';
 import MessagesPage from './pages/MessagesPage';
 import NetworkPage from './pages/NetworkPage';
 import ProfilePage from './pages/ProfilePage';
+import { ReelsPage, NotificationsPage, SettingsPage } from './pages/PlaceholderPages';
+import StyleguidePage from './pages/StyleguidePage';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -30,10 +34,8 @@ function AppRoutes() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-white dark:bg-black flex items-center justify-center">
-        <span className="font-logo text-5xl text-[#262626] dark:text-white animate-pulse">
-          Meridian
-        </span>
+      <div className="min-h-screen bg-[var(--color-bg)] flex items-center justify-center">
+        <BrandMark />
       </div>
     );
   }
@@ -41,6 +43,7 @@ function AppRoutes() {
   if (!user) {
     return (
       <Routes>
+        {import.meta.env.DEV && <Route path="/styleguide" element={<StyleguidePage />} />}
         <Route path="*" element={<AuthPage />} />
       </Routes>
     );
@@ -52,9 +55,15 @@ function AppRoutes() {
       <Routes>
         <Route element={<Layout />}>
           <Route path="/" element={<FeedPage />} />
+          <Route path="/explore" element={<NetworkPage />} />
+          <Route path="/network" element={<Navigate to="/explore" replace />} />
+          <Route path="/reels" element={<ReelsPage />} />
           <Route path="/messages" element={<MessagesPage />} />
-          <Route path="/network" element={<NetworkPage />} />
+          <Route path="/messages/:conversationId" element={<MessagesPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="/profile/:username" element={<ProfilePage />} />
+          {import.meta.env.DEV && <Route path="/styleguide" element={<StyleguidePage />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
@@ -88,17 +97,19 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <MotionConfig reducedMotion="user">
-        <BrowserRouter>
-          <ToastProvider>
-            <AuthProvider>
-              <SocketProvider>
-                <AppRoutes />
-              </SocketProvider>
-            </AuthProvider>
-          </ToastProvider>
-        </BrowserRouter>
-      </MotionConfig>
+      <ThemeProvider>
+        <MotionConfig reducedMotion="user">
+          <BrowserRouter>
+            <ToastProvider>
+              <AuthProvider>
+                <SocketProvider>
+                  <AppRoutes />
+                </SocketProvider>
+              </AuthProvider>
+            </ToastProvider>
+          </BrowserRouter>
+        </MotionConfig>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

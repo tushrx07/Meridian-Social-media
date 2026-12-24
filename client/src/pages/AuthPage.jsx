@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
+import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { BrandMark, Button, Input } from '../components/ui';
 
 export default function AuthPage() {
   const { login, register } = useAuth();
@@ -14,25 +14,6 @@ export default function AuthPage() {
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const rootRef = useRef(null);
-
-  useEffect(() => {
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        '.ig-auth-card',
-        { y: 16, opacity: 0 },
-        {
-          y: 0,
-          opacity: 1,
-          duration: 0.5,
-          stagger: 0.08,
-          ease: 'power2.out',
-          clearProps: 'transform,opacity',
-        }
-      );
-    }, rootRef);
-    return () => ctx.revert();
-  }, []);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -50,7 +31,7 @@ export default function AuthPage() {
         });
       }
     } catch (err) {
-      setError(err.response?.data?.message || 'Authentication failed.');
+      setError(err.response?.data?.error?.message || err.response?.data?.message || 'Sign in failed.');
     } finally {
       setLoading(false);
     }
@@ -62,139 +43,148 @@ export default function AuthPage() {
     try {
       await login(email, 'password123');
     } catch (err) {
-      setError(err.response?.data?.message || 'Demo login failed.');
+      setError(err.response?.data?.error?.message || err.response?.data?.message || 'Sign in failed.');
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div
-      ref={rootRef}
-      className="min-h-screen bg-[#FAFAFA] dark:bg-black flex items-center justify-center px-4 py-10"
-    >
-      <div className="w-full max-w-[350px] space-y-3">
-        <div className="ig-auth-card bg-white dark:bg-black border border-ig-border dark:border-ig-darkBorder px-10 py-9 text-center">
-          <h1 className="font-logo text-[48px] leading-none text-[#262626] dark:text-white mb-6 select-none">
-            Meridian
-          </h1>
+    <div className="min-h-screen bg-[var(--color-bg-subtle)] flex items-center justify-center px-4 py-10">
+      <div className="w-full max-w-[360px] space-y-3">
+        <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-[12px] px-8 py-9 space-y-6">
+          <div className="flex justify-center">
+            <BrandMark />
+          </div>
 
           {mode === 'register' && (
-            <p className="text-sm font-semibold text-ig-muted dark:text-ig-darkMuted mb-5">
-              Sign up to see photos and live messages from your friends.
+            <p className="text-[14px] text-center text-[var(--color-text-secondary)]">
+              Create an account to share photos and message friends.
             </p>
           )}
 
           {error && (
-            <div className="mb-4 text-xs text-ig-red bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded p-2.5">
+            <div
+              role="alert"
+              className="text-[13px] text-[var(--color-danger)] bg-[var(--color-bg-subtle)] border border-[var(--color-danger)]/40 rounded-[8px] px-3 py-2"
+            >
               {error}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-2">
+          <form onSubmit={handleSubmit} className="space-y-3">
             {mode === 'login' ? (
-              <input
+              <Input
                 required
+                id="auth-identifier"
+                label="Email or username"
                 value={form.identifier}
                 onChange={(e) => setForm({ ...form, identifier: e.target.value })}
-                placeholder="Username or email"
-                className="w-full px-2.5 py-2.5 text-xs rounded-[3px] bg-[#FAFAFA] dark:bg-[#121212] border border-ig-border dark:border-ig-darkBorder focus:outline-none focus:border-ig-muted"
+                placeholder="you@example.com"
+                autoComplete="username"
               />
             ) : (
               <>
-                <input
+                <Input
                   required
+                  id="auth-email"
                   type="email"
+                  label="Email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="Email"
-                  className="w-full px-2.5 py-2.5 text-xs rounded-[3px] bg-[#FAFAFA] dark:bg-[#121212] border border-ig-border dark:border-ig-darkBorder focus:outline-none focus:border-ig-muted"
+                  placeholder="you@example.com"
+                  autoComplete="email"
                 />
-                <input
+                <Input
                   required
+                  id="auth-name"
+                  label="Name"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Full Name"
-                  className="w-full px-2.5 py-2.5 text-xs rounded-[3px] bg-[#FAFAFA] dark:bg-[#121212] border border-ig-border dark:border-ig-darkBorder focus:outline-none focus:border-ig-muted"
+                  placeholder="Your name"
+                  autoComplete="name"
                 />
-                <input
+                <Input
                   required
+                  id="auth-username"
+                  label="Username"
                   value={form.username}
                   onChange={(e) => setForm({ ...form, username: e.target.value })}
-                  placeholder="Username"
-                  className="w-full px-2.5 py-2.5 text-xs rounded-[3px] bg-[#FAFAFA] dark:bg-[#121212] border border-ig-border dark:border-ig-darkBorder focus:outline-none focus:border-ig-muted"
+                  placeholder="username"
+                  autoComplete="username"
                 />
               </>
             )}
 
-            <input
+            <Input
               required
+              id="auth-password"
               type="password"
+              label="Password"
               minLength={6}
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
-              placeholder="Password"
-              className="w-full px-2.5 py-2.5 text-xs rounded-[3px] bg-[#FAFAFA] dark:bg-[#121212] border border-ig-border dark:border-ig-darkBorder focus:outline-none focus:border-ig-muted"
+              placeholder="At least 6 characters"
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
             />
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="ig-btn-blue w-full py-2 mt-2 text-sm"
-            >
+            <Button type="submit" disabled={loading} className="w-full mt-1">
               {loading ? 'Please wait...' : mode === 'login' ? 'Log in' : 'Sign up'}
-            </button>
+            </Button>
           </form>
 
-          <div className="my-5 flex items-center gap-4">
-            <span className="flex-1 h-px bg-ig-border dark:bg-ig-darkBorder" />
-            <span className="text-xs font-semibold text-ig-muted">OR</span>
-            <span className="flex-1 h-px bg-ig-border dark:bg-ig-darkBorder" />
+          <div className="flex items-center gap-3">
+            <span className="flex-1 h-px bg-[var(--color-border)]" />
+            <span className="text-[12px] text-[var(--color-text-secondary)]">or</span>
+            <span className="flex-1 h-px bg-[var(--color-border)]" />
           </div>
 
           <div className="space-y-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              className="w-full"
+              disabled={loading}
               onClick={() => quickLogin('tushar@meridian.org')}
-              className="w-full text-sm font-semibold text-[#385185] dark:text-ig-blue hover:opacity-80"
             >
               Continue as @tushar
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full text-[var(--color-text-secondary)]"
+              disabled={loading}
               onClick={() => quickLogin('aarav@meridian.org')}
-              className="w-full text-xs text-ig-muted hover:underline"
             >
-              Or test live DM as @aarav.mehta
-            </button>
+              Switch to @aarav.mehta
+            </Button>
           </div>
         </div>
 
-        <div className="ig-auth-card bg-white dark:bg-black border border-ig-border dark:border-ig-darkBorder py-5 text-center text-sm">
+        <div className="bg-[var(--color-bg)] border border-[var(--color-border)] rounded-[12px] py-4 text-center text-[14px]">
           {mode === 'login' ? (
             <>
-              Don&apos;t have an account?{' '}
+              New to Meridian?{' '}
               <button
                 type="button"
                 onClick={() => {
                   setMode('register');
                   setError('');
                 }}
-                className="font-semibold text-ig-blue"
+                className="font-semibold text-[var(--color-accent)] hover:underline"
               >
                 Sign up
               </button>
             </>
           ) : (
             <>
-              Have an account?{' '}
+              Already have an account?{' '}
               <button
                 type="button"
                 onClick={() => {
                   setMode('login');
                   setError('');
                 }}
-                className="font-semibold text-ig-blue"
+                className="font-semibold text-[var(--color-accent)] hover:underline"
               >
                 Log in
               </button>

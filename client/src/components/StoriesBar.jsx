@@ -6,12 +6,12 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from './Avatar';
 
-const GRADIENTS = [
-  'linear-gradient(135deg, #FEDA75 0%, #D62976 50%, #4F5BD5 100%)',
-  'linear-gradient(135deg, #3797F0 0%, #7C3AED 100%)',
-  'linear-gradient(135deg, #FF5F6D 0%, #FFC371 100%)',
-  'linear-gradient(135deg, #11998E 0%, #38EF7D 100%)',
-  'linear-gradient(135deg, #141E30 0%, #243B55 100%)',
+const BACKDROPS = [
+  '#1A1A1A',
+  '#0F7B6C',
+  '#1F3A52',
+  '#4A3B32',
+  '#2D2D32',
 ];
 
 export default function StoriesBar() {
@@ -22,7 +22,7 @@ export default function StoriesBar() {
   const [paused, setPaused] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [caption, setCaption] = useState('');
-  const [backdrop, setBackdrop] = useState(GRADIENTS[0]);
+  const [backdrop, setBackdrop] = useState(BACKDROPS[0]);
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -227,7 +227,7 @@ export default function StoriesBar() {
               onPointerDown={() => setPaused(true)}
               onPointerUp={() => setPaused(false)}
               onPointerLeave={() => setPaused(false)}
-              style={{ background: activeStory.backdrop || GRADIENTS[0] }}
+              style={{ background: activeStory.backdrop || BACKDROPS[0] }}
               className="relative w-full max-w-[390px] h-[680px] max-h-[88vh] rounded-xl overflow-hidden shadow-2xl flex flex-col justify-between p-4 text-white select-none cursor-pointer"
             >
               {/* Multi-segment progress bars */}
@@ -353,7 +353,7 @@ export default function StoriesBar() {
 
                 <div className="flex items-center justify-between">
                   <div className="flex gap-2">
-                    {GRADIENTS.map((g) => (
+                    {BACKDROPS.map((g) => (
                       <button
                         key={g}
                         type="button"
