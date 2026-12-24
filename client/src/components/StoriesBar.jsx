@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, X, Eye, Image as ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  Plus,
+  X,
+  Eye,
+  Heart,
+  Trash2,
+  Image as ImageIcon,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 import { api, formatRelativeTime } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from './Avatar';
+import { Button, Modal, Switch, VerifiedBadge } from './ui';
 
-const BACKDROPS = [
-  '#1A1A1A',
-  '#0F7B6C',
-  '#1F3A52',
-  '#4A3B32',
-  '#2D2D32',
-];
+const BACKDROPS = ['#1A1A1A', '#0F7B6C', '#1F3A52', '#4A3B32', '#2D2D32'];
 
 export default function StoriesBar() {
   const { user } = useAuth();
@@ -20,14 +25,17 @@ export default function StoriesBar() {
   const [stories, setStories] = useState([]);
   const [activeIndex, setActiveIndex] = useState(null);
   const [paused, setPaused] = useState(false);
+  const [viewersOpen, setViewersOpen] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [caption, setCaption] = useState('');
   const [backdrop, setBackdrop] = useState(BACKDROPS[0]);
+  const [closeFriendsOnly, setCloseFriendsOnly] = useState(false);
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const activeStory = activeIndex !== null ? stories[activeIndex] || null : null;
+  const isOwner = activeStory && String(activeStory.author?._id) === String(user?._id);
 
   useEffect(() => {
     api
@@ -36,32 +44,40 @@ export default function StoriesBar() {
       .catch(() => {});
   }, []);
 
+  const markSeen = useCallback((story) => {
+    if (!story) return;
+    setStories((prev) =>
+      prev.map((s) => (s._id === story._id ? { ...s, seenByMe: true } : s))
+    );
+    api.post(`/stories/${story._id}/view`).catch(() => {});
+  }, []);
+
   const closeViewer = useCallback(() => {
     setActiveIndex(null);
     setPaused(false);
+    setViewersOpen(false);
   }, []);
 
   const goNext = useCallback(() => {
+    setViewersOpen(false);
     setActiveIndex((idx) => {
       if (idx === null) return null;
       if (idx + 1 < stories.length) {
-        const next = stories[idx + 1];
-        if (next) api.post(`/stories/${next._id}/view`).catch(() => {});
+        markSeen(stories[idx + 1]);
         return idx + 1;
       }
       return null;
     });
-  }, [stories]);
+  }, [stories, markSeen]);
 
   const goPrev = useCallback(() => {
+    setViewersOpen(false);
     setActiveIndex((idx) => {
       if (idx === null) return null;
-      if (idx > 0) return idx - 1;
-      return 0;
+      return idx > 0 ? idx - 1 : 0;
     });
   }, []);
 
-  // Lock background scroll & keyboard controls for story viewer / creator
   useEffect(() => {
     if (activeIndex === null && !showCreate) return;
     window.__meridianLenis?.stop();
@@ -70,9 +86,12 @@ export default function StoriesBar() {
 
     function onKeyDown(e) {
       if (e.key === 'Escape') {
-        closeViewer();
-        setShowCreate(false);
-      } else if (activeIndex !== null) {
+        if (viewersOpen) setViewersOpen(false);
+        else {
+          closeViewer();
+          setShowCreate(false);
+        }
+      } else if (activeIndex !== null && !viewersOpen) {
         if (e.key === 'ArrowRight') goNext();
         else if (e.key === 'ArrowLeft') goPrev();
         else if (e.key === ' ') {
@@ -87,13 +106,13 @@ export default function StoriesBar() {
       document.body.style.overflow = prevOverflow;
       window.__meridianLenis?.start();
     };
-  }, [activeIndex, showCreate, closeViewer, goNext, goPrev]);
+  }, [activeIndex, showCreate, viewersOpen, closeViewer, goNext, goPrev]);
 
   function handleOpen(index) {
     setActiveIndex(index);
     setPaused(false);
-    const story = stories[index];
-    if (story) api.post(`/stories/${story._id}/view`).catch(() => {});
+    setViewersOpen(false);
+    markSeen(stories[index]);
   }
 
   function handleImageSelect(file) {
@@ -115,57 +134,109 @@ export default function StoriesBar() {
       const form = new FormData();
       form.append('caption', caption);
       form.append('backdrop', backdrop);
+      form.append('closeFriendsOnly', String(closeFriendsOnly));
       if (imageFile) form.append('image', imageFile);
       const { data } = await api.post('/stories', form);
       setStories((prev) => [data.story, ...prev]);
       setCaption('');
+      setCloseFriendsOnly(false);
       handleImageSelect(null);
       setShowCreate(false);
       showToast('Shared to your story');
     } catch {
-      showToast('Could not share story', 'error');
+      showToast("Couldn't share story.", 'error');
     } finally {
       setSubmitting(false);
     }
   }
 
+  async function handleToggleLike(e) {
+    e.stopPropagation();
+    if (!activeStory) return;
+    const prevStories = stories;
+    const nextLiked = !activeStory.likedByMe;
+    setStories((prev) =>
+      prev.map((s) =>
+        s._id === activeStory._id
+          ? {
+              ...s,
+              likedByMe: nextLiked,
+              likesCount: Math.max(0, (s.likesCount || 0) + (nextLiked ? 1 : -1)),
+            }
+          : s
+      )
+    );
+    try {
+      const { data } = await api.post(`/stories/${activeStory._id}/react`);
+      setStories((prev) =>
+        prev.map((s) =>
+          s._id === activeStory._id
+            ? { ...s, likedByMe: data.likedByMe, likesCount: data.likesCount }
+            : s
+        )
+      );
+    } catch {
+      setStories(prevStories);
+    }
+  }
+
+  async function handleDeleteStory(e) {
+    e.stopPropagation();
+    if (!activeStory) return;
+    try {
+      await api.delete(`/stories/${activeStory._id}`);
+      const nextList = stories.filter((s) => s._id !== activeStory._id);
+      setStories(nextList);
+      showToast('Story deleted');
+      if (nextList.length === 0) closeViewer();
+      else setActiveIndex((i) => Math.min(i, nextList.length - 1));
+    } catch {
+      showToast("Couldn't delete story.", 'error');
+    }
+  }
+
   return (
-    <section className="mb-6">
+    <section className="mb-5">
       <div className="flex items-start gap-4 overflow-x-auto no-scrollbar py-2 px-1">
-        {/* Your Story Circle */}
         <button
+          type="button"
           onClick={() => setShowCreate(true)}
           className="flex flex-col items-center gap-1.5 w-[68px] shrink-0 group active:scale-95 transition-transform"
         >
           <div className="relative">
             <Avatar user={user} size="story" />
-            <span className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-ig-blue text-white ring-2 ring-white dark:ring-black flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Plus className="w-3.5 h-3.5" strokeWidth={3} />
+            <span className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-[var(--color-accent)] text-white ring-2 ring-[var(--color-bg)] flex items-center justify-center">
+              <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
             </span>
           </div>
-          <span className="text-xs text-[#262626] dark:text-[#F5F5F5] truncate w-full text-center">
+          <span className="text-[12px] text-[var(--color-text)] truncate w-full text-center">
             Your story
           </span>
         </button>
 
-        {/* Active Story Rings */}
-        {stories.map((story, idx) => (
-          <motion.button
-            key={story._id}
-            whileHover={{ scale: 1.04 }}
-            whileTap={{ scale: 0.94 }}
-            onClick={() => handleOpen(idx)}
-            className="flex flex-col items-center gap-1.5 w-[68px] shrink-0"
-          >
-            <Avatar user={story.author} size="story" ring />
-            <span className="text-xs text-[#262626] dark:text-[#F5F5F5] truncate w-full text-center">
-              {story.author?.username}
-            </span>
-          </motion.button>
-        ))}
+        {stories.map((story, idx) => {
+          const ringState = story.closeFriendsOnly
+            ? 'close'
+            : story.seenByMe
+              ? 'seen'
+              : 'unseen';
+          return (
+            <button
+              key={story._id}
+              type="button"
+              onClick={() => handleOpen(idx)}
+              className="flex flex-col items-center gap-1.5 w-[68px] shrink-0 active:scale-95 transition-transform"
+            >
+              <Avatar user={story.author} size="story" ringState={ringState} />
+              <span className="text-[12px] text-[var(--color-text)] truncate w-full text-center">
+                {story.author?.username}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Fullscreen Story Viewer */}
+      {/* Story Viewer */}
       <AnimatePresence>
         {activeStory && (
           <motion.div
@@ -175,11 +246,12 @@ export default function StoriesBar() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={closeViewer}
-            className="fixed inset-0 bg-[#121212]/95 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+            className="fixed inset-0 bg-[#0c0c0d]/95 backdrop-blur-sm z-50 flex items-center justify-center p-4"
           >
             <button
+              type="button"
               onClick={closeViewer}
-              className="fixed top-4 right-5 text-white hover:opacity-80 active:scale-90 transition-all z-30"
+              className="fixed top-4 right-5 text-white hover:opacity-75 z-30"
               aria-label="Close story"
             >
               <X className="w-7 h-7" />
@@ -187,11 +259,12 @@ export default function StoriesBar() {
 
             {activeIndex > 0 && (
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   goPrev();
                 }}
-                className="hidden sm:flex fixed left-6 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white items-center justify-center transition-colors z-30"
+                className="hidden sm:flex fixed left-6 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white items-center justify-center z-30"
                 aria-label="Previous story"
               >
                 <ChevronLeft className="w-6 h-6" />
@@ -200,11 +273,12 @@ export default function StoriesBar() {
 
             {activeIndex < stories.length - 1 && (
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   goNext();
                 }}
-                className="hidden sm:flex fixed right-6 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white items-center justify-center transition-colors z-30"
+                className="hidden sm:flex fixed right-6 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white items-center justify-center z-30"
                 aria-label="Next story"
               >
                 <ChevronRight className="w-6 h-6" />
@@ -213,24 +287,24 @@ export default function StoriesBar() {
 
             <motion.div
               key={activeStory._id}
-              initial={{ scale: 0.94, opacity: 0 }}
+              initial={{ scale: 0.96, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.94, opacity: 0 }}
-              transition={{ duration: 0.18, ease: 'easeOut' }}
+              exit={{ scale: 0.96, opacity: 0 }}
+              transition={{ duration: 0.16 }}
               onClick={(e) => {
                 e.stopPropagation();
+                if (viewersOpen) return;
                 const rect = e.currentTarget.getBoundingClientRect();
-                const clickX = e.clientX - rect.left;
-                if (clickX < rect.width * 0.35) goPrev();
+                if (e.clientX - rect.left < rect.width * 0.35) goPrev();
                 else goNext();
               }}
-              onPointerDown={() => setPaused(true)}
+              onPointerDown={() => !viewersOpen && setPaused(true)}
               onPointerUp={() => setPaused(false)}
               onPointerLeave={() => setPaused(false)}
               style={{ background: activeStory.backdrop || BACKDROPS[0] }}
-              className="relative w-full max-w-[390px] h-[680px] max-h-[88vh] rounded-xl overflow-hidden shadow-2xl flex flex-col justify-between p-4 text-white select-none cursor-pointer"
+              className="relative w-full max-w-[390px] h-[680px] max-h-[88vh] rounded-[12px] overflow-hidden flex flex-col justify-between p-4 text-white select-none cursor-pointer"
             >
-              {/* Multi-segment progress bars */}
+              {/* Progress segments */}
               <div className="absolute top-2.5 left-3 right-3 flex gap-1 z-20">
                 {stories.map((s, i) => (
                   <div key={s._id} className="flex-1 h-[2.5px] bg-white/30 rounded-full overflow-hidden">
@@ -238,12 +312,14 @@ export default function StoriesBar() {
                       <div className="h-full w-full bg-white" />
                     ) : i === activeIndex ? (
                       <motion.div
-                        key={`${activeStory._id}-${paused}`}
+                        key={`${activeStory._id}-${paused || viewersOpen}`}
                         initial={{ width: '0%' }}
-                        animate={{ width: paused ? '50%' : '100%' }}
-                        transition={paused ? { duration: 0 } : { duration: 5.5, ease: 'linear' }}
+                        animate={{ width: paused || viewersOpen ? '45%' : '100%' }}
+                        transition={
+                          paused || viewersOpen ? { duration: 0 } : { duration: 5.5, ease: 'linear' }
+                        }
                         onAnimationComplete={() => {
-                          if (!paused) goNext();
+                          if (!paused && !viewersOpen) goNext();
                         }}
                         className="h-full bg-white"
                       />
@@ -259,134 +335,201 @@ export default function StoriesBar() {
                   className="absolute inset-0 w-full h-full object-cover"
                 />
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/45" />
+              <div className="absolute inset-0 bg-black/30 pointer-events-none" />
 
-              <div className="relative z-10 flex items-center gap-2.5 pt-3">
-                <Avatar user={activeStory.author} size="sm" />
-                <span className="text-sm font-semibold">{activeStory.author?.username}</span>
-                <span className="text-xs text-white/75">
-                  {formatRelativeTime(activeStory.createdAt)}
-                </span>
-                {paused && (
-                  <span className="ml-auto text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-black/40">
-                    Paused
+              <div className="relative z-10 flex items-center justify-between pt-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Avatar user={activeStory.author} size="sm" />
+                  <span className="text-[14px] font-semibold truncate">
+                    {activeStory.author?.username}
                   </span>
+                  <span className="text-[12px] text-white/80">
+                    {formatRelativeTime(activeStory.createdAt)}
+                  </span>
+                  {activeStory.closeFriendsOnly && (
+                    <span className="px-1.5 py-0.5 rounded-[4px] bg-[#1a7f37] text-[10px] font-semibold">
+                      Close friends
+                    </span>
+                  )}
+                </div>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteStory}
+                    className="p-1.5 rounded-[6px] hover:bg-white/20 text-white"
+                    aria-label="Delete story"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 )}
               </div>
 
               <div className="relative z-10 my-auto px-4 text-center">
-                <p className="text-2xl font-bold leading-snug drop-shadow">{activeStory.caption}</p>
+                <p className="text-[22px] font-semibold leading-snug">{activeStory.caption}</p>
               </div>
 
-              <div className="relative z-10 flex items-center justify-between text-xs text-white/85">
-                <span className="flex items-center gap-1.5">
+              <div className="relative z-10 flex items-center justify-between text-[12px] text-white/90">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isOwner) setViewersOpen(true);
+                  }}
+                  className={`flex items-center gap-1.5 ${isOwner ? 'hover:underline' : 'cursor-default'}`}
+                >
                   <Eye className="w-4 h-4" />
-                  {(activeStory.viewers?.length || 0) + 1} views
-                </span>
-                <span className="text-[11px] text-white/60">
-                  {activeIndex + 1} / {stories.length}
-                </span>
+                  {activeStory.viewersCount || 0}{' '}
+                  {(activeStory.viewersCount || 0) === 1 ? 'view' : 'views'}
+                </button>
+
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleToggleLike}
+                    className="flex items-center gap-1 hover:opacity-80"
+                    aria-label={activeStory.likedByMe ? 'Unlike story' : 'Like story'}
+                  >
+                    <Heart
+                      className={`w-5 h-5 ${activeStory.likedByMe ? 'text-[#ff5a66]' : 'text-white'}`}
+                      fill={activeStory.likedByMe ? 'currentColor' : 'none'}
+                    />
+                    {activeStory.likesCount > 0 && <span>{activeStory.likesCount}</span>}
+                  </button>
+                  <span className="text-[11px] text-white/70">
+                    {activeIndex + 1}/{stories.length}
+                  </span>
+                </div>
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Create Story Modal */}
-      <AnimatePresence>
-        {showCreate && (
-          <motion.div
-            data-lenis-prevent
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setShowCreate(false)}
-            className="fixed inset-0 bg-black/65 backdrop-blur-sm z-50 flex items-center justify-center p-4"
-          >
-            <motion.form
-              initial={{ scale: 0.94, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-              onClick={(e) => e.stopPropagation()}
-              onSubmit={handleCreate}
-              className="w-full max-w-sm bg-white dark:bg-[#262626] rounded-xl overflow-hidden shadow-2xl border border-ig-border dark:border-ig-darkBorder"
-            >
-              <div className="px-4 py-3 border-b border-ig-border dark:border-ig-darkBorder flex items-center justify-between">
-                <span className="font-semibold text-sm">Add to your story</span>
-                <button type="button" onClick={() => setShowCreate(false)}>
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="p-4 space-y-4">
-                <div
-                  style={{ background: backdrop }}
-                  className="relative rounded-xl p-5 min-h-[220px] flex items-center justify-center overflow-hidden"
-                >
-                  {imagePreview && (
-                    <>
-                      <img
-                        src={imagePreview}
-                        alt="Story preview"
-                        className="absolute inset-0 w-full h-full object-cover"
-                      />
-                      <div className="absolute inset-0 bg-black/35" />
-                      <button
-                        type="button"
-                        onClick={() => handleImageSelect(null)}
-                        className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center z-20"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
-                  <textarea
-                    value={caption}
-                    onChange={(e) => setCaption(e.target.value)}
-                    rows={4}
-                    maxLength={220}
-                    placeholder="Share a quick moment..."
-                    className="relative z-10 w-full bg-transparent text-white placeholder:text-white/75 text-xl font-semibold text-center resize-none focus:outline-none drop-shadow"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <div className="flex gap-2">
-                    {BACKDROPS.map((g) => (
-                      <button
-                        key={g}
-                        type="button"
-                        onClick={() => setBackdrop(g)}
-                        style={{ background: g }}
-                        className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                          backdrop === g
-                            ? 'border-black dark:border-white scale-110'
-                            : 'border-transparent hover:scale-105'
-                        }`}
-                      />
-                    ))}
+      {/* Viewers Modal (Owner only) */}
+      <Modal
+        open={viewersOpen && Boolean(isOwner)}
+        onClose={() => setViewersOpen(false)}
+        title={`Viewers (${activeStory?.viewers?.length || 0})`}
+        size="sm"
+      >
+        {activeStory?.viewers?.length ? (
+          <div className="divide-y divide-[var(--color-border)] max-h-[300px] overflow-y-auto">
+            {activeStory.viewers.map((v) => (
+              <Link
+                key={v._id}
+                to={`/profile/${v.username}`}
+                onClick={closeViewer}
+                className="py-2.5 flex items-center gap-2.5"
+              >
+                <Avatar user={v} size="sm" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1 text-[14px] font-semibold truncate">
+                    <span className="truncate">{v.username}</span>
+                    {v.verified && <VerifiedBadge size={13} />}
                   </div>
-                  <label className="ig-btn-gray text-xs cursor-pointer">
-                    <ImageIcon className="w-4 h-4" />
-                    {imageFile ? 'Change photo' : 'Photo'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handleImageSelect(e.target.files?.[0] || null)}
-                    />
-                  </label>
+                  <div className="text-[12px] text-[var(--color-text-secondary)] truncate">
+                    {v.name}
+                  </div>
                 </div>
-
-                <button type="submit" disabled={submitting} className="ig-btn-blue w-full py-2">
-                  {submitting ? 'Sharing...' : 'Share to story'}
-                </button>
-              </div>
-            </motion.form>
-          </motion.div>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[13px] text-[var(--color-text-secondary)] py-4 text-center">
+            No views yet.
+          </p>
         )}
-      </AnimatePresence>
+      </Modal>
+
+      {/* Create Story Modal */}
+      <Modal
+        open={showCreate}
+        onClose={() => setShowCreate(false)}
+        title="Add to your story"
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setShowCreate(false)}>
+              Cancel
+            </Button>
+            <Button disabled={submitting || (!caption.trim() && !imageFile)} onClick={handleCreate}>
+              {submitting ? 'Sharing...' : 'Share story'}
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={handleCreate} className="space-y-4">
+          <div
+            style={{ background: backdrop }}
+            className="relative rounded-[8px] p-5 min-h-[220px] flex items-center justify-center overflow-hidden"
+          >
+            {imagePreview && (
+              <>
+                <img
+                  src={imagePreview}
+                  alt="Story preview"
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-black/35" />
+                <button
+                  type="button"
+                  onClick={() => handleImageSelect(null)}
+                  className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center z-20"
+                  aria-label="Remove photo"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </>
+            )}
+            <textarea
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              rows={4}
+              maxLength={220}
+              placeholder="Write a note"
+              className="relative z-10 w-full bg-transparent text-white placeholder:text-white/75 text-[20px] font-semibold text-center resize-none focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex gap-2">
+              {BACKDROPS.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  onClick={() => setBackdrop(color)}
+                  style={{ background: color }}
+                  aria-label={`Backdrop ${color}`}
+                  className={`w-6 h-6 rounded-full border-2 ${
+                    backdrop === color ? 'border-[var(--color-text)]' : 'border-transparent'
+                  }`}
+                />
+              ))}
+            </div>
+            <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] hover:bg-[var(--color-bg-hover)] text-[13px] font-medium">
+              <ImageIcon className="w-4 h-4" />
+              {imageFile ? 'Change photo' : 'Photo'}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => handleImageSelect(e.target.files?.[0] || null)}
+              />
+            </label>
+          </div>
+
+          <div className="flex items-center justify-between pt-2 border-t border-[var(--color-border)]">
+            <span className="text-[13px] font-medium text-[var(--color-text)]">
+              Close friends only
+            </span>
+            <Switch
+              checked={closeFriendsOnly}
+              onChange={setCloseFriendsOnly}
+              label="Close friends only"
+            />
+          </div>
+        </form>
+      </Modal>
     </section>
   );
 }

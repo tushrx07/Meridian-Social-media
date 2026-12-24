@@ -126,6 +126,17 @@ export function SocketProvider({ children }) {
       });
     });
 
+    socket.on('message:deleted', ({ conversationId, messageId }) => {
+      setMessagesByConv((prev) => {
+        const list = prev[conversationId];
+        if (!list) return prev;
+        return {
+          ...prev,
+          [conversationId]: list.filter((m) => m._id !== messageId),
+        };
+      });
+    });
+
     socket.on('typing:start', ({ conversationId, userId }) => {
       setTypingByConv((prev) => ({ ...prev, [conversationId]: userId }));
     });

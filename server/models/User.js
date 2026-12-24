@@ -32,6 +32,8 @@ const userSchema = new mongoose.Schema(
     connections: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     incomingRequests: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     outgoingRequests: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    mutedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     savedPosts: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Post' }],
     isOnline: { type: Boolean, default: false },
     lastSeen: { type: Date, default: Date.now },

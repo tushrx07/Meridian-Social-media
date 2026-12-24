@@ -20,6 +20,7 @@ import postRoutes from './routes/posts.js';
 import storyRoutes from './routes/stories.js';
 import messageRoutes from './routes/messages.js';
 import notificationRoutes from './routes/notifications.js';
+import settingsRoutes from './routes/settings.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -73,6 +74,7 @@ export function createApp() {
   app.use('/api/stories', storyRoutes);
   app.use('/api/messages', messageRoutes);
   app.use('/api/notifications', notificationRoutes);
+  app.use('/api/settings', settingsRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

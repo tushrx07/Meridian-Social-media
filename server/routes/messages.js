@@ -29,7 +29,7 @@ router.get('/conversations', requireAuth, async (req, res) => {
     );
 
     res.json({ conversations: enriched });
-  } catch (err) {
+  } catch {
     res.status(500).json({ message: 'Failed to load conversations' });
   }
 });
@@ -57,7 +57,7 @@ router.post('/conversations', requireAuth, async (req, res) => {
     }
 
     res.json({ conversation: { ...conversation.toObject(), unreadCount: 0 } });
-  } catch (err) {
+  } catch {
     res.status(500).json({ message: 'Failed to open conversation' });
   }
 });
@@ -76,7 +76,7 @@ router.get('/conversations/:conversationId/messages', requireAuth, async (req, r
       .populate('recipient', 'name username avatar');
 
     res.json({ messages });
-  } catch (err) {
+  } catch {
     res.status(500).json({ message: 'Failed to load messages' });
   }
 });
@@ -133,7 +133,7 @@ router.post(
       });
 
       res.status(201).json({ message });
-    } catch (err) {
+    } catch {
       res.status(500).json({ message: 'Failed to send message' });
     }
   }
@@ -164,7 +164,7 @@ router.post('/conversations/:conversationId/read', requireAuth, async (req, res)
     });
 
     res.json({ ok: true });
-  } catch (err) {
+  } catch {
     res.status(500).json({ message: 'Failed to mark messages read' });
   }
 });
@@ -207,8 +207,39 @@ router.post('/messages/:messageId/react', requireAuth, async (req, res) => {
     emitToUser?.(message.recipient.toString(), 'message:reaction', payload);
 
     res.json({ reactions: message.reactions });
-  } catch (err) {
+  } catch {
     res.status(500).json({ message: 'Failed to react to message' });
+  }
+});
+
+router.delete('/messages/:messageId', requireAuth, async (req, res) => {
+  try {
+    const message = await Message.findById(req.params.messageId);
+    if (!message) return res.status(404).json({ message: 'Message not found' });
+    if (!message.sender.equals(req.user._id)) {
+      return res.status(403).json({
+        error: { code: 'FORBIDDEN', message: 'You can only unsend your own messages' },
+        message: 'You can only unsend your own messages',
+      });
+    }
+
+    const convId = message.conversation.toString();
+    const recipientId = message.recipient.toString();
+    await message.deleteOne();
+
+    const emitToUser = req.app.get('emitToUser');
+    emitToUser?.(req.user._id.toString(), 'message:deleted', {
+      conversationId: convId,
+      messageId: req.params.messageId,
+    });
+    emitToUser?.(recipientId, 'message:deleted', {
+      conversationId: convId,
+      messageId: req.params.messageId,
+    });
+
+    res.json({ deleted: true, id: req.params.messageId });
+  } catch {
+    res.status(500).json({ message: 'Failed to delete message' });
   }
 });
 
