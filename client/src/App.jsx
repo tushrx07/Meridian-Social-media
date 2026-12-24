@@ -14,6 +14,7 @@ import FeedPage from './pages/FeedPage';
 import MessagesPage from './pages/MessagesPage';
 import NetworkPage from './pages/NetworkPage';
 import ProfilePage from './pages/ProfilePage';
+import PostDetailPage from './pages/PostDetailPage';
 import { ReelsPage, NotificationsPage, SettingsPage } from './pages/PlaceholderPages';
 import StyleguidePage from './pages/StyleguidePage';
 
@@ -56,7 +57,9 @@ function AppRoutes() {
         <Route element={<Layout />}>
           <Route path="/" element={<FeedPage />} />
           <Route path="/explore" element={<NetworkPage />} />
+          <Route path="/tags/:tag" element={<NetworkPage />} />
           <Route path="/network" element={<Navigate to="/explore" replace />} />
+          <Route path="/p/:postId" element={<PostDetailPage />} />
           <Route path="/reels" element={<ReelsPage />} />
           <Route path="/messages" element={<MessagesPage />} />
           <Route path="/messages/:conversationId" element={<MessagesPage />} />

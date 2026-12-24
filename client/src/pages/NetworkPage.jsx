@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Heart, MessageCircle } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import { Heart, MessageCircle, Layers } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
 import PostLightbox from '../components/PostLightbox';
 import SmoothImage from '../components/SmoothImage';
+import { Button, EmptyState } from '../components/ui';
 
 export default function NetworkPage() {
+  const { tag } = useParams();
   const { refreshUser } = useAuth();
   const { showToast } = useToast();
   const [posts, setPosts] = useState([]);
@@ -18,14 +20,20 @@ export default function NetworkPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([api.get('/posts?filter=all'), api.get('/users/suggested')])
+    setLoading(true);
+    const postUrl = tag
+      ? `/posts?filter=all&tag=${encodeURIComponent(tag)}&limit=30`
+      : '/posts?filter=all&limit=30';
+
+    Promise.all([api.get(postUrl), api.get('/users/suggested')])
       .then(([postRes, sugRes]) => {
         setPosts(postRes.data.posts || []);
         setSavedIds(postRes.data.savedIds || []);
         setSuggested(sugRes.data.users || []);
       })
+      .catch(() => showToast("Couldn't load explore posts.", 'error'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [tag, showToast]);
 
   async function handleFollow(id) {
     const prev = suggested;
@@ -37,7 +45,7 @@ export default function NetworkPage() {
       await refreshUser();
     } catch {
       setSuggested(prev);
-      showToast('Could not follow user', 'error');
+      showToast("Couldn't follow user.", 'error');
     }
   }
 
@@ -51,88 +59,116 @@ export default function NetworkPage() {
       setSavedIds(data.savedIds || []);
     } catch {
       setSavedIds(prev);
-      showToast('Could not update saved posts', 'error');
+      showToast("Couldn't update saved posts.", 'error');
     }
   }
 
   return (
     <div className="max-w-[935px] mx-auto px-4 py-7 space-y-8">
-      {/* Discover People Strip */}
-      {suggested.length > 0 && (
+      {tag && (
+        <div className="flex items-center justify-between border-b border-[var(--color-border)] pb-4">
+          <div>
+            <h1 className="text-[20px] font-bold text-[var(--color-text)]">#{tag}</h1>
+            <p className="text-[13px] text-[var(--color-text-secondary)]">
+              {posts.length} {posts.length === 1 ? 'post' : 'posts'}
+            </p>
+          </div>
+          <Link to="/explore">
+            <Button variant="secondary" size="sm">
+              Clear tag
+            </Button>
+          </Link>
+        </div>
+      )}
+
+      {!tag && suggested.length > 0 && (
         <section>
-          <h2 className="text-sm font-bold text-ig-muted dark:text-ig-darkMuted mb-3">
+          <h2 className="text-[13px] font-semibold text-[var(--color-text-secondary)] mb-3">
             Discover people
           </h2>
           <div className="flex gap-3 overflow-x-auto no-scrollbar pb-2">
             {suggested.map((person) => (
               <div
                 key={person._id}
-                className="w-44 shrink-0 rounded-xl border border-ig-border dark:border-ig-darkBorder bg-white dark:bg-[#121212] p-4 flex flex-col items-center text-center transition-transform duration-150 hover:-translate-y-0.5"
+                className="w-44 shrink-0 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 flex flex-col items-center text-center"
               >
                 <Link to={`/profile/${person.username}`}>
-                  <Avatar user={person} size="lg" ring />
+                  <Avatar user={person} size="lg" />
                 </Link>
                 <Link
                   to={`/profile/${person.username}`}
-                  className="text-sm font-semibold mt-2.5 truncate w-full"
+                  className="text-[14px] font-semibold mt-2.5 truncate w-full"
                 >
                   {person.username}
                 </Link>
-                <div className="text-xs text-ig-muted truncate w-full mb-3">{person.name}</div>
-                <button
-                  onClick={() => handleFollow(person._id)}
-                  className="ig-btn-blue w-full py-1.5 text-xs"
-                >
+                <div className="text-[12px] text-[var(--color-text-secondary)] truncate w-full mb-3">
+                  {person.name}
+                </div>
+                <Button size="sm" className="w-full" onClick={() => handleFollow(person._id)}>
                   Follow
-                </button>
+                </Button>
               </div>
             ))}
           </div>
         </section>
       )}
 
-      {/* Instagram 3-Column Square Explore Grid */}
       <section>
         {loading ? (
           <div className="grid grid-cols-3 gap-1">
             {[1, 2, 3, 4, 5, 6].map((n) => (
-              <div key={n} className="aspect-square shimmer-bg" />
+              <div key={n} className="aspect-square bg-[var(--color-bg-subtle)] animate-pulse" />
             ))}
           </div>
+        ) : posts.length === 0 ? (
+          <EmptyState
+            title={tag ? `No posts tagged #${tag}` : 'No posts to explore yet'}
+            description={
+              tag ? 'Try browsing all posts in Explore.' : 'Posts shared on Meridian appear here.'
+            }
+          />
         ) : (
           <div className="grid grid-cols-3 gap-1">
-            {posts.map((post) => (
-              <button
-                key={post._id}
-                onClick={() => setSelectedPost(post)}
-                className="relative aspect-square bg-[#121212] overflow-hidden group text-left"
-              >
-                {post.image ? (
-                  <SmoothImage
-                    src={post.image}
-                    alt=""
-                    wrapperClassName="w-full h-full"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#1C1C24] to-[#2B2B36] p-4 flex items-center justify-center text-center">
-                    <p className="text-white text-xs sm:text-sm line-clamp-4 leading-snug">
-                      {post.content}
-                    </p>
-                  </div>
-                )}
+            {posts.map((post) => {
+              const cover = post.media?.[0]?.url || post.image;
+              const isMulti = (post.media?.length || 0) > 1;
+              return (
+                <button
+                  key={post._id}
+                  type="button"
+                  onClick={() => setSelectedPost(post)}
+                  className="relative aspect-square bg-[var(--color-bg-subtle)] overflow-hidden group text-left"
+                >
+                  {cover ? (
+                    <SmoothImage
+                      src={cover}
+                      alt={post.content || 'Post'}
+                      wrapperClassName="w-full h-full"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-[var(--color-bg-subtle)] border border-[var(--color-border)] p-4 flex items-center justify-center text-center">
+                      <p className="text-[var(--color-text)] text-xs sm:text-sm line-clamp-4 leading-snug">
+                        {post.content}
+                      </p>
+                    </div>
+                  )}
 
-                {/* Hover Overlay */}
-                <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-center gap-5 text-white font-semibold text-sm">
-                  <span className="flex items-center gap-1.5">
-                    <Heart className="w-5 h-5" fill="#fff" /> {post.reactions?.length || 0}
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <MessageCircle className="w-5 h-5" fill="#fff" /> {post.comments?.length || 0}
-                  </span>
-                </div>
-              </button>
-            ))}
+                  {isMulti && (
+                    <Layers className="absolute top-2.5 right-2.5 w-4 h-4 text-white drop-shadow" />
+                  )}
+
+                  <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-center gap-5 text-white font-semibold text-sm">
+                    <span className="flex items-center gap-1.5">
+                      <Heart className="w-5 h-5" fill="#fff" /> {post.reactions?.length || 0}
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <MessageCircle className="w-5 h-5" fill="#fff" /> {post.comments?.length || 0}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
       </section>
