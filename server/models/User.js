@@ -28,6 +28,7 @@ const userSchema = new mongoose.Schema(
     avatar: { type: String, default: '' },
     coverImage: { type: String, default: '' },
     verified: { type: Boolean, default: false },
+    isPrivate: { type: Boolean, default: false },
     connections: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     incomingRequests: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     outgoingRequests: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
@@ -37,6 +38,9 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+userSchema.index({ name: 1 });
+userSchema.index({ connections: 1 });
 
 userSchema.pre('save', async function hashPassword(next) {
   if (!this.isModified('password')) return next();

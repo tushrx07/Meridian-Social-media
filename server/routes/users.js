@@ -5,12 +5,25 @@ import Notification from '../models/Notification.js';
 import { requireAuth } from '../middleware/auth.js';
 import { escapeRegex } from '../middleware/security.js';
 import { upload } from '../middleware/upload.js';
+import { AppError, asyncHandler } from '../utils/AppError.js';
 
 const router = express.Router();
-const PUBLIC_FIELDS = 'name username avatar coverImage headline bio location organization website verified isOnline lastSeen connections createdAt';
+const PUBLIC_FIELDS =
+  'name username avatar coverImage headline bio location organization website verified isPrivate isOnline lastSeen connections createdAt';
+const USERNAME_RE = /^[a-z0-9_.-]{3,30}$/;
 
-router.get('/search', requireAuth, async (req, res) => {
-  try {
+function sanitizeWebsite(raw = '') {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(trimmed)) return `https://${trimmed}`;
+  return '';
+}
+
+router.get(
+  '/search',
+  requireAuth,
+  asyncHandler(async (req, res) => {
     const q = escapeRegex((req.query.q || '').trim());
     const filter = q
       ? {
@@ -26,14 +39,15 @@ router.get('/search', requireAuth, async (req, res) => {
 
     const users = await User.find(filter).select(PUBLIC_FIELDS).limit(20);
     res.json({ users });
-  } catch (err) {
-    res.status(500).json({ message: 'Search failed' });
-  }
-});
+  })
+);
 
-router.get('/suggested', requireAuth, async (req, res) => {
-  try {
-    const me = await User.findById(req.user._id);
+router.get(
+  '/suggested',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const me = await User.findById(req.user._id).select('connections incomingRequests outgoingRequests');
+    const myConnSet = new Set((me.connections || []).map((id) => String(id)));
     const exclude = [
       req.user._id,
       ...(me.connections || []),
@@ -41,19 +55,28 @@ router.get('/suggested', requireAuth, async (req, res) => {
       ...(me.outgoingRequests || []),
     ];
 
-    const users = await User.find({ _id: { $nin: exclude } })
+    const candidates = await User.find({ _id: { $nin: exclude } })
       .select(PUBLIC_FIELDS)
       .sort({ createdAt: -1 })
-      .limit(10);
+      .limit(20)
+      .lean();
+
+    const users = candidates
+      .map((u) => {
+        const mutualCount = (u.connections || []).filter((id) => myConnSet.has(String(id))).length;
+        return { ...u, mutualCount };
+      })
+      .sort((a, b) => b.mutualCount - a.mutualCount || new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, 10);
 
     res.json({ users });
-  } catch (err) {
-    res.status(500).json({ message: 'Failed to fetch suggestions' });
-  }
-});
+  })
+);
 
-router.get('/network', requireAuth, async (req, res) => {
-  try {
+router.get(
+  '/network',
+  requireAuth,
+  asyncHandler(async (req, res) => {
     const me = await User.findById(req.user._id)
       .populate('connections', PUBLIC_FIELDS)
       .populate('incomingRequests', PUBLIC_FIELDS)
@@ -64,10 +87,8 @@ router.get('/network', requireAuth, async (req, res) => {
       incomingRequests: me.incomingRequests || [],
       outgoingRequests: me.outgoingRequests || [],
     });
-  } catch (err) {
-    res.status(500).json({ message: 'Failed to load network' });
-  }
-});
+  })
+);
 
 router.put(
   '/profile',
@@ -76,73 +97,207 @@ router.put(
     { name: 'avatar', maxCount: 1 },
     { name: 'coverImage', maxCount: 1 },
   ]),
-  async (req, res) => {
-    try {
-      const allowed = ['name', 'headline', 'bio', 'location', 'organization', 'website'];
-      const updates = {};
-      for (const field of allowed) {
-        if (typeof req.body[field] === 'string') {
-          updates[field] = req.body[field].trim();
-        }
+  asyncHandler(async (req, res) => {
+    const allowed = ['name', 'headline', 'bio', 'location', 'organization'];
+    const updates = {};
+    for (const field of allowed) {
+      if (typeof req.body[field] === 'string') {
+        updates[field] = req.body[field].trim();
       }
-
-      if (req.files?.avatar?.[0]) {
-        updates.avatar = `/uploads/${req.files.avatar[0].filename}`;
-      }
-      if (req.files?.coverImage?.[0]) {
-        updates.coverImage = `/uploads/${req.files.coverImage[0].filename}`;
-      }
-
-      const updated = await User.findByIdAndUpdate(req.user._id, updates, {
-        new: true,
-        runValidators: true,
-      }).select('-password');
-
-      res.json({ user: updated });
-    } catch (err) {
-      res.status(500).json({ message: err.message || 'Profile update failed' });
     }
-  }
+
+    if (typeof req.body.name === 'string' && !updates.name) {
+      throw new AppError(400, 'INVALID_NAME', 'Display name cannot be empty.');
+    }
+
+    if (typeof req.body.website === 'string') {
+      updates.website = sanitizeWebsite(req.body.website);
+    }
+
+    if (typeof req.body.username === 'string') {
+      const nextUsername = req.body.username.trim().toLowerCase();
+      if (!USERNAME_RE.test(nextUsername)) {
+        throw new AppError(
+          400,
+          'INVALID_USERNAME',
+          'Username must be 3–30 characters (letters, numbers, _, ., -).'
+        );
+      }
+      if (nextUsername !== req.user.username) {
+        const exists = await User.findOne({ username: nextUsername, _id: { $ne: req.user._id } });
+        if (exists) {
+          throw new AppError(409, 'USERNAME_TAKEN', 'That username is already taken.');
+        }
+        updates.username = nextUsername;
+      }
+    }
+
+    if (req.body.isPrivate === 'true' || req.body.isPrivate === true) {
+      updates.isPrivate = true;
+    } else if (req.body.isPrivate === 'false' || req.body.isPrivate === false) {
+      updates.isPrivate = false;
+    }
+
+    if (req.body.removeAvatar === 'true') {
+      updates.avatar = '';
+    }
+    if (req.body.removeCover === 'true') {
+      updates.coverImage = '';
+    }
+
+    if (req.files?.avatar?.[0]) {
+      updates.avatar = `/uploads/${req.files.avatar[0].filename}`;
+    }
+    if (req.files?.coverImage?.[0]) {
+      updates.coverImage = `/uploads/${req.files.coverImage[0].filename}`;
+    }
+
+    const updated = await User.findByIdAndUpdate(req.user._id, updates, {
+      new: true,
+      runValidators: true,
+    }).select('-password');
+
+    res.json({ user: updated });
+  })
 );
 
-router.get('/:username', requireAuth, async (req, res) => {
-  try {
+router.get(
+  '/:username/connections',
+  requireAuth,
+  asyncHandler(async (req, res) => {
     const user = await User.findOne({ username: req.params.username.toLowerCase() })
-      .select(PUBLIC_FIELDS)
+      .select('connections isPrivate')
       .populate('connections', 'name username avatar headline verified isOnline');
 
-    if (!user) return res.status(404).json({ message: 'Member not found' });
+    if (!user) throw new AppError(404, 'NOT_FOUND', 'Member not found');
 
-    const posts = await Post.find({ author: user._id })
+    const me = await User.findById(req.user._id).select('connections outgoingRequests incomingRequests');
+    const isSelf = user._id.equals(req.user._id);
+    const isConnected = me.connections.some((id) => id.equals(user._id));
+
+    if (user.isPrivate && !isSelf && !isConnected) {
+      return res.json({ connections: [], privateLocked: true });
+    }
+
+    const q = (req.query.q || '').trim().toLowerCase();
+    const myConnSet = new Set((me.connections || []).map((id) => String(id)));
+    const myOutSet = new Set((me.outgoingRequests || []).map((id) => String(id)));
+    const myInSet = new Set((me.incomingRequests || []).map((id) => String(id)));
+
+    const connections = (user.connections || [])
+      .filter((c) => {
+        if (!q) return true;
+        return (
+          c.name?.toLowerCase().includes(q) ||
+          c.username?.toLowerCase().includes(q) ||
+          c.headline?.toLowerCase().includes(q)
+        );
+      })
+      .map((c) => {
+        const idStr = String(c._id);
+        let relation = 'none';
+        if (idStr === String(req.user._id)) relation = 'self';
+        else if (myConnSet.has(idStr)) relation = 'connected';
+        else if (myOutSet.has(idStr)) relation = 'outgoing';
+        else if (myInSet.has(idStr)) relation = 'incoming';
+        return { ...c.toObject(), relation };
+      });
+
+    res.json({ connections, privateLocked: false });
+  })
+);
+
+router.get(
+  '/:username/tagged',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const user = await User.findOne({ username: req.params.username.toLowerCase() }).select(
+      '_id isPrivate'
+    );
+    if (!user) throw new AppError(404, 'NOT_FOUND', 'Member not found');
+
+    const me = await User.findById(req.user._id).select('connections');
+    const isSelf = user._id.equals(req.user._id);
+    const isConnected = me.connections.some((id) => id.equals(user._id));
+
+    if (user.isPrivate && !isSelf && !isConnected) {
+      return res.json({ posts: [], privateLocked: true });
+    }
+
+    const posts = await Post.find({ mentions: user._id, archivedAt: null })
       .sort({ createdAt: -1 })
       .populate('author', 'name username avatar headline verified')
       .populate('comments.author', 'name username avatar headline verified');
 
-    const me = await User.findById(req.user._id);
+    res.json({ posts, privateLocked: false });
+  })
+);
+
+router.get(
+  '/:username',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const user = await User.findOne({ username: req.params.username.toLowerCase() }).select(
+      PUBLIC_FIELDS
+    );
+
+    if (!user) throw new AppError(404, 'NOT_FOUND', 'Member not found');
+
+    const me = await User.findById(req.user._id).select(
+      'connections outgoingRequests incomingRequests'
+    );
+
     let relation = 'none';
     if (user._id.equals(req.user._id)) relation = 'self';
     else if (me.connections.some((id) => id.equals(user._id))) relation = 'connected';
     else if (me.outgoingRequests.some((id) => id.equals(user._id))) relation = 'outgoing';
     else if (me.incomingRequests.some((id) => id.equals(user._id))) relation = 'incoming';
 
-    res.json({ user, posts, relation });
-  } catch (err) {
-    res.status(500).json({ message: 'Failed to load profile' });
-  }
-});
+    const myConnSet = new Set((me.connections || []).map((id) => String(id)));
+    const mutualCount =
+      relation === 'self'
+        ? 0
+        : (user.connections || []).filter((id) => myConnSet.has(String(id))).length;
 
-router.post('/:id/connect', requireAuth, async (req, res) => {
-  try {
+    const privateLocked = Boolean(user.isPrivate && relation !== 'self' && relation !== 'connected');
+    const postFilter = { author: user._id, archivedAt: null };
+    const postCount = await Post.countDocuments(postFilter);
+
+    const posts = privateLocked
+      ? []
+      : await Post.find(postFilter)
+          .sort({ pinned: -1, createdAt: -1 })
+          .populate('author', 'name username avatar headline verified')
+          .populate('comments.author', 'name username avatar headline verified');
+
+    res.json({
+      user: {
+        ...user.toObject(),
+        connectionsCount: (user.connections || []).length,
+      },
+      posts,
+      postCount,
+      relation,
+      mutualCount,
+      privateLocked,
+    });
+  })
+);
+
+router.post(
+  '/:id/connect',
+  requireAuth,
+  asyncHandler(async (req, res) => {
     const targetId = req.params.id;
     if (targetId === req.user._id.toString()) {
-      return res.status(400).json({ message: 'Cannot connect with yourself' });
+      throw new AppError(400, 'INVALID_ACTION', 'Cannot connect with yourself');
     }
 
     const [me, target] = await Promise.all([
       User.findById(req.user._id),
       User.findById(targetId),
     ]);
-    if (!target) return res.status(404).json({ message: 'Member not found' });
+    if (!target) throw new AppError(404, 'NOT_FOUND', 'Member not found');
 
     if (me.connections.some((id) => id.equals(target._id))) {
       return res.json({ status: 'connected' });
@@ -167,19 +322,19 @@ router.post('/:id/connect', requireAuth, async (req, res) => {
     req.app.get('emitToUser')?.(target._id.toString(), 'notification:new', populated);
 
     res.json({ status: 'outgoing' });
-  } catch (err) {
-    res.status(500).json({ message: 'Failed to send request' });
-  }
-});
+  })
+);
 
-router.post('/:id/accept', requireAuth, async (req, res) => {
-  try {
+router.post(
+  '/:id/accept',
+  requireAuth,
+  asyncHandler(async (req, res) => {
     const targetId = req.params.id;
     const [me, target] = await Promise.all([
       User.findById(req.user._id),
       User.findById(targetId),
     ]);
-    if (!target) return res.status(404).json({ message: 'Member not found' });
+    if (!target) throw new AppError(404, 'NOT_FOUND', 'Member not found');
 
     me.incomingRequests = me.incomingRequests.filter((id) => !id.equals(target._id));
     target.outgoingRequests = target.outgoingRequests.filter((id) => !id.equals(me._id));
@@ -203,13 +358,13 @@ router.post('/:id/accept', requireAuth, async (req, res) => {
     req.app.get('emitToUser')?.(target._id.toString(), 'notification:new', populated);
 
     res.json({ status: 'connected' });
-  } catch (err) {
-    res.status(500).json({ message: 'Failed to accept request' });
-  }
-});
+  })
+);
 
-router.post('/:id/decline', requireAuth, async (req, res) => {
-  try {
+router.post(
+  '/:id/decline',
+  requireAuth,
+  asyncHandler(async (req, res) => {
     const targetId = req.params.id;
     await Promise.all([
       User.findByIdAndUpdate(req.user._id, {
@@ -220,22 +375,20 @@ router.post('/:id/decline', requireAuth, async (req, res) => {
       }),
     ]);
     res.json({ status: 'none' });
-  } catch (err) {
-    res.status(500).json({ message: 'Failed to decline request' });
-  }
-});
+  })
+);
 
-router.delete('/:id/disconnect', requireAuth, async (req, res) => {
-  try {
+router.delete(
+  '/:id/disconnect',
+  requireAuth,
+  asyncHandler(async (req, res) => {
     const targetId = req.params.id;
     await Promise.all([
       User.findByIdAndUpdate(req.user._id, { $pull: { connections: targetId } }),
       User.findByIdAndUpdate(targetId, { $pull: { connections: req.user._id } }),
     ]);
     res.json({ status: 'none' });
-  } catch (err) {
-    res.status(500).json({ message: 'Failed to remove connection' });
-  }
-});
+  })
+);
 
 export default router;
