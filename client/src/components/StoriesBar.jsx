@@ -20,7 +20,7 @@ import { Button, Modal, Switch, VerifiedBadge } from './ui';
 const BACKDROPS = ['#1A1A1A', '#0F7B6C', '#1F3A52', '#4A3B32', '#2D2D32'];
 
 export default function StoriesBar() {
-  const { user } = useAuth();
+  const { user, openAuthModal } = useAuth();
   const { showToast } = useToast();
   const [stories, setStories] = useState([]);
   const [activeIndex, setActiveIndex] = useState(null);
@@ -49,8 +49,10 @@ export default function StoriesBar() {
     setStories((prev) =>
       prev.map((s) => (s._id === story._id ? { ...s, seenByMe: true } : s))
     );
-    api.post(`/stories/${story._id}/view`).catch(() => {});
-  }, []);
+    if (user) {
+      api.post(`/stories/${story._id}/view`).catch(() => {});
+    }
+  }, [user]);
 
   const closeViewer = useCallback(() => {
     setActiveIndex(null);
@@ -153,6 +155,10 @@ export default function StoriesBar() {
   async function handleToggleLike(e) {
     e.stopPropagation();
     if (!activeStory) return;
+    if (!user) {
+      openAuthModal('login');
+      return;
+    }
     const prevStories = stories;
     const nextLiked = !activeStory.likedByMe;
     setStories((prev) =>
@@ -200,7 +206,7 @@ export default function StoriesBar() {
       <div className="flex items-start gap-4 overflow-x-auto no-scrollbar py-2 px-1">
         <button
           type="button"
-          onClick={() => setShowCreate(true)}
+          onClick={() => (user ? setShowCreate(true) : openAuthModal('login'))}
           className="flex flex-col items-center gap-1.5 w-[68px] shrink-0 group active:scale-95 transition-transform"
         >
           <div className="relative">

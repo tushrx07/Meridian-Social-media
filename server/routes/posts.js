@@ -3,9 +3,9 @@ import mongoose from 'mongoose';
 import Post from '../models/Post.js';
 import User from '../models/User.js';
 import Notification from '../models/Notification.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { escapeRegex } from '../middleware/security.js';
-import { uploadMedia } from '../middleware/upload.js';
+import { uploadMedia, verifyUploadedMedia, getUploadedUrl } from '../middleware/upload.js';
 import { AppError, asyncHandler } from '../utils/AppError.js';
 
 const router = express.Router();
@@ -34,14 +34,22 @@ function isValidObjectId(id) {
 
 router.get(
   '/',
-  requireAuth,
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const { filter = 'all', limit = '15', cursor = '', q = '', tag = '' } = req.query;
     const pageSize = Math.min(Math.max(parseInt(limit, 10) || 15, 1), 40);
-    const me = await User.findById(req.user._id);
+    const me = req.user ? await User.findById(req.user._id) : null;
 
     const criteria = { archivedAt: null };
-    if (filter === 'following') {
+    if (!me) {
+      const privateUsers = await User.find({ isPrivate: true }).distinct('_id');
+      if (privateUsers.length > 0) {
+        criteria.author = { $nin: privateUsers };
+      }
+      if (filter === 'media') {
+        criteria.$or = [{ image: { $ne: '' } }, { 'media.0': { $exists: true } }];
+      }
+    } else if (filter === 'following') {
       criteria.author = { $in: [req.user._id, ...(me.connections || [])] };
     } else if (filter === 'saved') {
       criteria._id = { $in: me.savedPosts || [] };
@@ -94,28 +102,35 @@ router.get(
       posts,
       nextCursor,
       hasMore,
-      savedIds: (me.savedPosts || []).map((id) => id.toString()),
+      savedIds: me ? (me.savedPosts || []).map((id) => id.toString()) : [],
     });
   })
 );
 
 router.get(
   '/:id',
-  requireAuth,
+  optionalAuth,
   asyncHandler(async (req, res) => {
     if (!isValidObjectId(req.params.id)) {
       throw new AppError(400, 'INVALID_ID', 'Invalid post ID');
     }
     const post = await populatePost(Post.findById(req.params.id));
     if (!post) throw new AppError(404, 'POST_NOT_FOUND', 'Post not found');
-    if (post.archivedAt && !post.author._id.equals(req.user._id)) {
+    const isOwner = req.user && post.author._id.equals(req.user._id);
+    if (post.archivedAt && !isOwner) {
       throw new AppError(404, 'POST_NOT_FOUND', 'Post not found');
     }
+    if (!req.user) {
+      const authorDoc = await User.findById(post.author._id).select('isPrivate');
+      if (authorDoc?.isPrivate) {
+        throw new AppError(404, 'POST_NOT_FOUND', 'Post not found');
+      }
+    }
 
-    const me = await User.findById(req.user._id).select('savedPosts');
+    const me = req.user ? await User.findById(req.user._id).select('savedPosts') : null;
     res.json({
       post,
-      isSaved: (me.savedPosts || []).some((id) => id.equals(post._id)),
+      isSaved: me ? (me.savedPosts || []).some((id) => id.equals(post._id)) : false,
     });
   })
 );
@@ -127,6 +142,7 @@ router.post(
     { name: 'image', maxCount: 1 },
     { name: 'media', maxCount: 10 },
   ]),
+  verifyUploadedMedia({ allowVideo: true }),
   asyncHandler(async (req, res) => {
     const content = (req.body.content || '').trim();
     const category = req.body.category || 'Dispatch';
@@ -150,7 +166,7 @@ router.post(
     ].slice(0, 10);
 
     const media = uploadedFiles.map((file, idx) => ({
-      url: `/uploads/${file.filename}`,
+      url: getUploadedUrl(file),
       type: file.mimetype.startsWith('video/') ? 'video' : 'image',
       alt: altTexts[idx] || '',
     }));

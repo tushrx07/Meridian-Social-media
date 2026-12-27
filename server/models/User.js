@@ -37,6 +37,8 @@ const userSchema = new mongoose.Schema(
     savedPosts: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Post' }],
     isOnline: { type: Boolean, default: false },
     lastSeen: { type: Date, default: Date.now },
+    resetPasswordTokenHash: { type: String, select: false },
+    resetPasswordExpiresAt: { type: Date, select: false },
   },
   { timestamps: true }
 );

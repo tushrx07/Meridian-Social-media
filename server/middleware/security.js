@@ -5,12 +5,13 @@ export function buildCorsOptions() {
   const raw = process.env.CLIENT_URL || 'http://localhost:5173';
   const allowedOrigins = raw
     .split(',')
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
   return {
     origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
+      const normalized = origin ? origin.replace(/\/+$/, '') : '';
+      if (!normalized || allowedOrigins.includes(normalized)) {
         return callback(null, true);
       }
       return callback(new Error('Origin not allowed by CORS'));

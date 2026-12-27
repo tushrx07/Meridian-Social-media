@@ -16,7 +16,7 @@ const FEED_TABS = [
 ];
 
 export default function FeedPage() {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, openAuthModal, requireAuthAction } = useAuth();
   const { onlineIds } = useSocket();
   const { showToast } = useToast();
 
@@ -157,6 +157,7 @@ export default function FeedPage() {
         const post = list[focusedRef.current];
         if (!post) return;
         e.preventDefault();
+        if (!requireAuthAction()) return;
         api
           .post(`/posts/${post._id}/react`, { type: 'like' })
           .then(({ data }) => {
@@ -176,9 +177,10 @@ export default function FeedPage() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedPost, showToast]);
+  }, [selectedPost, showToast, requireAuthAction]);
 
   async function handleToggleSave(postId) {
+    if (!requireAuthAction()) return;
     const alreadySaved = savedIds.includes(postId);
     const prevSaved = savedIds;
     setSavedIds(alreadySaved ? savedIds.filter((id) => id !== postId) : [...savedIds, postId]);
@@ -194,6 +196,7 @@ export default function FeedPage() {
   }
 
   async function handleFollow(id) {
+    if (!requireAuthAction()) return;
     const prevSuggested = suggested;
     const person = suggested.find((u) => u._id === id);
     setSuggested((prev) => prev.filter((u) => u._id !== id));
@@ -274,23 +277,52 @@ export default function FeedPage() {
       <aside className="hidden lg:block w-[300px] shrink-0 pt-2">
         <div className="sticky top-8">
           <div className="flex items-center justify-between mb-6">
-            <Link to={`/profile/${user?.username}`} className="flex items-center gap-3 min-w-0">
-              <Avatar user={user} size="md" online />
-              <div className="min-w-0">
-                <div className="text-[14px] font-semibold text-[var(--color-text)] truncate">
-                  {user?.username}
+            {user ? (
+              <>
+                <Link to={`/profile/${user.username}`} className="flex items-center gap-3 min-w-0">
+                  <Avatar user={user} size="md" online />
+                  <div className="min-w-0">
+                    <div className="text-[14px] font-semibold text-[var(--color-text)] truncate">
+                      {user.username}
+                    </div>
+                    <div className="text-[12px] text-[var(--color-text-secondary)] truncate">
+                      {user.name}
+                    </div>
+                  </div>
+                </Link>
+                <Link
+                  to={`/profile/${user.username}`}
+                  className="text-[12px] font-semibold text-[var(--color-accent)] hover:text-[var(--color-accent-hover)]"
+                >
+                  Profile
+                </Link>
+              </>
+            ) : (
+              <div className="w-full p-3.5 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] space-y-2.5">
+                <div className="text-[14px] font-semibold text-[var(--color-text)]">
+                  Explore Meridian
                 </div>
-                <div className="text-[12px] text-[var(--color-text-secondary)] truncate">
-                  {user?.name}
+                <p className="text-[12px] text-[var(--color-text-secondary)] leading-relaxed">
+                  You&apos;re browsing as a guest. Sign in to post, like, comment, and chat live.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('login')}
+                    className="flex-1 py-1.5 px-3 rounded-[8px] bg-[var(--color-accent)] text-white text-[12px] font-semibold"
+                  >
+                    Sign in
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('register')}
+                    className="flex-1 py-1.5 px-3 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] text-[12px] font-semibold"
+                  >
+                    Sign up
+                  </button>
                 </div>
               </div>
-            </Link>
-            <Link
-              to={`/profile/${user?.username}`}
-              className="text-[12px] font-semibold text-[var(--color-accent)] hover:text-[var(--color-accent-hover)]"
-            >
-              Profile
-            </Link>
+            )}
           </div>
 
           <div className="flex items-center justify-between mb-3">

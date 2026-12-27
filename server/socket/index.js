@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import { getJwtSecret } from '../middleware/auth.js';
 
 export function setupSocket(io, app) {
   const onlineUsers = new Map(); // userId -> Set<socketId>
@@ -27,7 +28,7 @@ export function setupSocket(io, app) {
           ?.split('=')[1];
 
       if (!token) return next(new Error('Unauthorized'));
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'meridian_dev_secret');
+      const decoded = jwt.verify(token, getJwtSecret());
       socket.userId = String(decoded.id);
       next();
     } catch {

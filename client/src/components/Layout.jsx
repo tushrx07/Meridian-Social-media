@@ -16,6 +16,7 @@ import {
   Settings,
   Bookmark,
   LogOut,
+  LogIn,
   X,
   CheckCheck,
 } from 'lucide-react';
@@ -29,7 +30,7 @@ import CreatePostModal from './CreatePostModal';
 import { BrandMark, DropdownMenu, IconButton } from './ui';
 
 export default function Layout() {
-  const { user, logout, refreshUser } = useAuth();
+  const { user, logout, refreshUser, openAuthModal, requireAuthAction } = useAuth();
   const {
     onlineIds,
     notifications,
@@ -112,44 +113,71 @@ export default function Layout() {
       active ? 'font-semibold text-[var(--color-text)]' : 'font-normal text-[var(--color-text)]'
     }`;
 
-  const moreMenuItems = [
-    {
-      label: 'Settings',
-      icon: Settings,
-      onSelect: () => navigate('/settings'),
-    },
-    {
-      label: 'Saved',
-      icon: Bookmark,
-      onSelect: () => navigate(`/profile/${user?.username}?tab=saved`),
-    },
-    { divider: true },
-    {
-      label: 'Theme: System',
-      icon: Monitor,
-      active: preference === 'system',
-      onSelect: () => setPreference('system'),
-    },
-    {
-      label: 'Theme: Light',
-      icon: Sun,
-      active: preference === 'light',
-      onSelect: () => setPreference('light'),
-    },
-    {
-      label: 'Theme: Dark',
-      icon: Moon,
-      active: preference === 'dark',
-      onSelect: () => setPreference('dark'),
-    },
-    { divider: true },
-    {
-      label: 'Log out',
-      icon: LogOut,
-      danger: true,
-      onSelect: logout,
-    },
-  ];
+  const moreMenuItems = user
+    ? [
+        {
+          label: 'Settings',
+          icon: Settings,
+          onSelect: () => navigate('/settings'),
+        },
+        {
+          label: 'Saved',
+          icon: Bookmark,
+          onSelect: () => navigate(`/profile/${user?.username}?tab=saved`),
+        },
+        { divider: true },
+        {
+          label: 'Theme: System',
+          icon: Monitor,
+          active: preference === 'system',
+          onSelect: () => setPreference('system'),
+        },
+        {
+          label: 'Theme: Light',
+          icon: Sun,
+          active: preference === 'light',
+          onSelect: () => setPreference('light'),
+        },
+        {
+          label: 'Theme: Dark',
+          icon: Moon,
+          active: preference === 'dark',
+          onSelect: () => setPreference('dark'),
+        },
+        { divider: true },
+        {
+          label: 'Log out',
+          icon: LogOut,
+          danger: true,
+          onSelect: logout,
+        },
+      ]
+    : [
+        {
+          label: 'Sign in',
+          icon: LogIn,
+          onSelect: () => openAuthModal('login'),
+        },
+        { divider: true },
+        {
+          label: 'Theme: System',
+          icon: Monitor,
+          active: preference === 'system',
+          onSelect: () => setPreference('system'),
+        },
+        {
+          label: 'Theme: Light',
+          icon: Sun,
+          active: preference === 'light',
+          onSelect: () => setPreference('light'),
+        },
+        {
+          label: 'Theme: Dark',
+          icon: Moon,
+          active: preference === 'dark',
+          onSelect: () => setPreference('dark'),
+        },
+      ];
 
   return (
     <div className="min-h-screen bg-[var(--color-bg)] text-[var(--color-text)] flex">
@@ -232,29 +260,34 @@ export default function Layout() {
               )}
             </NavLink>
 
-            <NavLink to="/messages" onClick={() => setDrawer(null)} className={({ isActive }) => navLinkClass(isActive && !drawer)}>
-              {({ isActive }) => (
-                <>
-                  <div className="relative">
-                    <MessageCircle
-                      className="w-6 h-6 shrink-0"
-                      strokeWidth={isActive && !drawer ? 2.4 : 1.75}
-                      fill={isActive && !drawer ? 'currentColor' : 'none'}
-                    />
-                    {totalUnreadMessages > 0 && (
-                      <span className="absolute -top-1.5 -right-2 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--color-danger)] text-white text-[11px] font-semibold flex items-center justify-center">
-                        {totalUnreadMessages > 9 ? '9+' : totalUnreadMessages}
-                      </span>
-                    )}
-                  </div>
-                  {!collapsed && <span className="hidden rail:inline text-[15px]">Messages</span>}
-                </>
-              )}
-            </NavLink>
+            <button
+              type="button"
+              onClick={() => requireAuthAction(() => {
+                setDrawer(null);
+                navigate('/messages');
+              })}
+              className={`w-full ${navLinkClass(isMessagesPage && !drawer)}`}
+            >
+              <div className="relative">
+                <MessageCircle
+                  className="w-6 h-6 shrink-0"
+                  strokeWidth={isMessagesPage && !drawer ? 2.4 : 1.75}
+                  fill={isMessagesPage && !drawer ? 'currentColor' : 'none'}
+                />
+                {totalUnreadMessages > 0 && (
+                  <span className="absolute -top-1.5 -right-2 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--color-danger)] text-white text-[11px] font-semibold flex items-center justify-center">
+                    {totalUnreadMessages > 9 ? '9+' : totalUnreadMessages}
+                  </span>
+                )}
+              </div>
+              {!collapsed && <span className="hidden rail:inline text-[15px]">Messages</span>}
+            </button>
 
             <button
               type="button"
-              onClick={() => setDrawer((d) => (d === 'notifs' ? null : 'notifs'))}
+              onClick={() =>
+                requireAuthAction(() => setDrawer((d) => (d === 'notifs' ? null : 'notifs')))
+              }
               aria-label="Notifications"
               aria-pressed={drawer === 'notifs'}
               className={`w-full ${navLinkClass(drawer === 'notifs')}`}
@@ -274,7 +307,7 @@ export default function Layout() {
 
             <button
               type="button"
-              onClick={() => setCreateOpen(true)}
+              onClick={() => requireAuthAction(() => setCreateOpen(true))}
               aria-label="Create post"
               className={`w-full ${navLinkClass(false)}`}
             >
@@ -282,14 +315,25 @@ export default function Layout() {
               {!collapsed && <span className="hidden rail:inline text-[15px]">Create</span>}
             </button>
 
-            <NavLink
-              to={`/profile/${user?.username}`}
-              onClick={() => setDrawer(null)}
-              className={({ isActive }) => navLinkClass(isActive && !drawer)}
-            >
-              <Avatar user={user} size="xs" />
-              {!collapsed && <span className="hidden rail:inline text-[15px]">Profile</span>}
-            </NavLink>
+            {user ? (
+              <NavLink
+                to={`/profile/${user.username}`}
+                onClick={() => setDrawer(null)}
+                className={({ isActive }) => navLinkClass(isActive && !drawer)}
+              >
+                <Avatar user={user} size="xs" />
+                {!collapsed && <span className="hidden rail:inline text-[15px]">Profile</span>}
+              </NavLink>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAuthModal('login')}
+                className={`w-full ${navLinkClass(false)} text-[var(--color-accent)] font-semibold`}
+              >
+                <LogIn className="w-6 h-6 shrink-0" strokeWidth={1.75} />
+                {!collapsed && <span className="hidden rail:inline text-[15px]">Sign in</span>}
+              </button>
+            )}
           </nav>
         </div>
 
@@ -471,7 +515,19 @@ export default function Layout() {
           <BrandMark />
         </button>
         <div className="flex items-center gap-1">
-          <IconButton label="Notifications" onClick={() => navigate('/notifications')}>
+          {!user && (
+            <button
+              type="button"
+              onClick={() => openAuthModal('login')}
+              className="mr-1 px-3 py-1.5 rounded-[8px] bg-[var(--color-accent)] text-white text-[13px] font-semibold"
+            >
+              Sign in
+            </button>
+          )}
+          <IconButton
+            label="Notifications"
+            onClick={() => requireAuthAction(() => navigate('/notifications'))}
+          >
             <div className="relative">
               <Heart className="w-6 h-6" strokeWidth={1.75} />
               {unreadNotifCount > 0 && (
@@ -479,7 +535,10 @@ export default function Layout() {
               )}
             </div>
           </IconButton>
-          <IconButton label="Messages" onClick={() => navigate('/messages')}>
+          <IconButton
+            label="Messages"
+            onClick={() => requireAuthAction(() => navigate('/messages'))}
+          >
             <div className="relative">
               <MessageCircle className="w-6 h-6" strokeWidth={1.75} />
               {totalUnreadMessages > 0 && (
@@ -529,7 +588,12 @@ export default function Layout() {
           <NavLink to="/explore" aria-label="Search and explore" className="p-2">
             {({ isActive }) => <Search className="w-6 h-6" strokeWidth={isActive ? 2.4 : 1.75} />}
           </NavLink>
-          <button type="button" aria-label="Create post" onClick={() => setCreateOpen(true)} className="p-2">
+          <button
+            type="button"
+            aria-label="Create post"
+            onClick={() => requireAuthAction(() => setCreateOpen(true))}
+            className="p-2"
+          >
             <PlusSquare className="w-6 h-6" strokeWidth={1.75} />
           </button>
           <NavLink to="/reels" aria-label="Reels" className="p-2">
@@ -537,9 +601,20 @@ export default function Layout() {
               <Clapperboard className="w-6 h-6" strokeWidth={isActive ? 2.4 : 1.75} />
             )}
           </NavLink>
-          <NavLink to={`/profile/${user?.username}`} aria-label="Profile" className="p-2">
-            <Avatar user={user} size="xs" />
-          </NavLink>
+          {user ? (
+            <NavLink to={`/profile/${user.username}`} aria-label="Profile" className="p-2">
+              <Avatar user={user} size="xs" />
+            </NavLink>
+          ) : (
+            <button
+              type="button"
+              aria-label="Sign in"
+              onClick={() => openAuthModal('login')}
+              className="p-2 text-[var(--color-accent)]"
+            >
+              <LogIn className="w-6 h-6" strokeWidth={1.75} />
+            </button>
+          )}
         </div>
       </nav>
 

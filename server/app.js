@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import express from 'express';
@@ -7,6 +8,7 @@ import cookieParser from 'cookie-parser';
 import pinoHttp from 'pino-http';
 
 import { logger } from './utils/logger.js';
+import { getDBStatus } from './config/db.js';
 import {
   helmetMiddleware,
   buildCorsOptions,
@@ -51,6 +53,7 @@ export function createApp() {
     res.json({
       status: 'ok',
       service: 'meridian-api',
+      database: getDBStatus(),
       uptime: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
     });
@@ -60,6 +63,7 @@ export function createApp() {
     res.json({
       status: 'ok',
       service: 'meridian-api',
+      database: getDBStatus(),
       uptime: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
     });
@@ -75,6 +79,14 @@ export function createApp() {
   app.use('/api/messages', messageRoutes);
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/settings', settingsRoutes);
+
+  const clientDist = path.join(__dirname, '..', 'client', 'dist');
+  if (process.env.NODE_ENV === 'production' && fs.existsSync(path.join(clientDist, 'index.html'))) {
+    app.use(express.static(clientDist));
+    app.get(/^(?!\/api|\/uploads|\/socket\.io|\/health).*/, (_req, res) => {
+      res.sendFile(path.join(clientDist, 'index.html'));
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

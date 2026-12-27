@@ -2,7 +2,7 @@ import express from 'express';
 import Conversation from '../models/Conversation.js';
 import Message from '../models/Message.js';
 import { requireAuth } from '../middleware/auth.js';
-import { upload } from '../middleware/upload.js';
+import { upload, verifyUploadedMedia, getUploadedUrl } from '../middleware/upload.js';
 
 const router = express.Router();
 const USER_FIELDS = 'name username avatar headline isOnline lastSeen verified';
@@ -85,6 +85,7 @@ router.post(
   '/conversations/:conversationId/messages',
   requireAuth,
   upload.single('image'),
+  verifyUploadedMedia(),
   async (req, res) => {
     try {
       const conv = await Conversation.findOne({
@@ -95,7 +96,7 @@ router.post(
 
       const recipientId = conv.participants.find((p) => !p.equals(req.user._id));
       const text = (req.body.text || '').trim();
-      const image = req.file ? `/uploads/${req.file.filename}` : '';
+      const image = req.file ? getUploadedUrl(req.file) : '';
 
       if (!text && !image) {
         return res.status(400).json({ message: 'Message cannot be empty' });

@@ -61,7 +61,7 @@ export default function PostCard({
   onToggleSave,
   onOpenDetail,
 }) {
-  const { user } = useAuth();
+  const { user, requireAuthAction } = useAuth();
   const { onlineIds } = useSocket();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -86,6 +86,7 @@ export default function PostCard({
   const captionLong = (post.content || '').length > 140;
 
   async function toggleLike() {
+    if (!requireAuthAction()) return;
     const prevPost = post;
     const nextReactions = isLiked
       ? (post.reactions || []).filter((r) => String(r.user?._id || r.user) !== String(user?._id))
@@ -102,6 +103,7 @@ export default function PostCard({
   }
 
   async function handleDoubleTap() {
+    if (!requireAuthAction()) return;
     setHeartBurst(true);
     setTimeout(() => setHeartBurst(false), 700);
     if (!isLiked) {
@@ -111,6 +113,7 @@ export default function PostCard({
 
   async function handleComment(e) {
     e.preventDefault();
+    if (!requireAuthAction()) return;
     const trimmed = commentText.trim();
     if (!trimmed || sending || post.commentsDisabled) return;
 

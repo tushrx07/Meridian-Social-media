@@ -2,9 +2,9 @@ import express from 'express';
 import User from '../models/User.js';
 import Post from '../models/Post.js';
 import Notification from '../models/Notification.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { escapeRegex } from '../middleware/security.js';
-import { upload } from '../middleware/upload.js';
+import { upload, verifyUploadedMedia, getUploadedUrl } from '../middleware/upload.js';
 import { AppError, asyncHandler } from '../utils/AppError.js';
 
 const router = express.Router();
@@ -22,12 +22,13 @@ function sanitizeWebsite(raw = '') {
 
 router.get(
   '/search',
-  requireAuth,
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const q = escapeRegex((req.query.q || '').trim());
+    const baseFilter = req.user ? { _id: { $ne: req.user._id } } : {};
     const filter = q
       ? {
-          _id: { $ne: req.user._id },
+          ...baseFilter,
           $or: [
             { name: { $regex: q, $options: 'i' } },
             { username: { $regex: q, $options: 'i' } },
@@ -35,7 +36,7 @@ router.get(
             { organization: { $regex: q, $options: 'i' } },
           ],
         }
-      : { _id: { $ne: req.user._id } };
+      : baseFilter;
 
     const users = await User.find(filter).select(PUBLIC_FIELDS).limit(20);
     res.json({ users });
@@ -44,8 +45,17 @@ router.get(
 
 router.get(
   '/suggested',
-  requireAuth,
+  optionalAuth,
   asyncHandler(async (req, res) => {
+    if (!req.user) {
+      const users = await User.find({})
+        .select(PUBLIC_FIELDS)
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .lean();
+      return res.json({ users: users.map((u) => ({ ...u, mutualCount: 0 })) });
+    }
+
     const me = await User.findById(req.user._id).select('connections incomingRequests outgoingRequests');
     const myConnSet = new Set((me.connections || []).map((id) => String(id)));
     const exclude = [
@@ -97,6 +107,7 @@ router.put(
     { name: 'avatar', maxCount: 1 },
     { name: 'coverImage', maxCount: 1 },
   ]),
+  verifyUploadedMedia(),
   asyncHandler(async (req, res) => {
     const allowed = ['name', 'headline', 'bio', 'location', 'organization'];
     const updates = {};
@@ -146,10 +157,10 @@ router.put(
     }
 
     if (req.files?.avatar?.[0]) {
-      updates.avatar = `/uploads/${req.files.avatar[0].filename}`;
+      updates.avatar = getUploadedUrl(req.files.avatar[0]);
     }
     if (req.files?.coverImage?.[0]) {
-      updates.coverImage = `/uploads/${req.files.coverImage[0].filename}`;
+      updates.coverImage = getUploadedUrl(req.files.coverImage[0]);
     }
 
     const updated = await User.findByIdAndUpdate(req.user._id, updates, {
@@ -163,7 +174,7 @@ router.put(
 
 router.get(
   '/:username/connections',
-  requireAuth,
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const user = await User.findOne({ username: req.params.username.toLowerCase() })
       .select('connections isPrivate')
@@ -171,18 +182,20 @@ router.get(
 
     if (!user) throw new AppError(404, 'NOT_FOUND', 'Member not found');
 
-    const me = await User.findById(req.user._id).select('connections outgoingRequests incomingRequests');
-    const isSelf = user._id.equals(req.user._id);
-    const isConnected = me.connections.some((id) => id.equals(user._id));
+    const me = req.user
+      ? await User.findById(req.user._id).select('connections outgoingRequests incomingRequests')
+      : null;
+    const isSelf = Boolean(req.user && user._id.equals(req.user._id));
+    const isConnected = Boolean(me && me.connections.some((id) => id.equals(user._id)));
 
     if (user.isPrivate && !isSelf && !isConnected) {
       return res.json({ connections: [], privateLocked: true });
     }
 
     const q = (req.query.q || '').trim().toLowerCase();
-    const myConnSet = new Set((me.connections || []).map((id) => String(id)));
-    const myOutSet = new Set((me.outgoingRequests || []).map((id) => String(id)));
-    const myInSet = new Set((me.incomingRequests || []).map((id) => String(id)));
+    const myConnSet = new Set((me?.connections || []).map((id) => String(id)));
+    const myOutSet = new Set((me?.outgoingRequests || []).map((id) => String(id)));
+    const myInSet = new Set((me?.incomingRequests || []).map((id) => String(id)));
 
     const connections = (user.connections || [])
       .filter((c) => {
@@ -196,7 +209,7 @@ router.get(
       .map((c) => {
         const idStr = String(c._id);
         let relation = 'none';
-        if (idStr === String(req.user._id)) relation = 'self';
+        if (req.user && idStr === String(req.user._id)) relation = 'self';
         else if (myConnSet.has(idStr)) relation = 'connected';
         else if (myOutSet.has(idStr)) relation = 'outgoing';
         else if (myInSet.has(idStr)) relation = 'incoming';
@@ -209,16 +222,16 @@ router.get(
 
 router.get(
   '/:username/tagged',
-  requireAuth,
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const user = await User.findOne({ username: req.params.username.toLowerCase() }).select(
       '_id isPrivate'
     );
     if (!user) throw new AppError(404, 'NOT_FOUND', 'Member not found');
 
-    const me = await User.findById(req.user._id).select('connections');
-    const isSelf = user._id.equals(req.user._id);
-    const isConnected = me.connections.some((id) => id.equals(user._id));
+    const me = req.user ? await User.findById(req.user._id).select('connections') : null;
+    const isSelf = Boolean(req.user && user._id.equals(req.user._id));
+    const isConnected = Boolean(me && me.connections.some((id) => id.equals(user._id)));
 
     if (user.isPrivate && !isSelf && !isConnected) {
       return res.json({ posts: [], privateLocked: true });
@@ -235,7 +248,7 @@ router.get(
 
 router.get(
   '/:username',
-  requireAuth,
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const user = await User.findOne({ username: req.params.username.toLowerCase() }).select(
       PUBLIC_FIELDS
@@ -243,19 +256,19 @@ router.get(
 
     if (!user) throw new AppError(404, 'NOT_FOUND', 'Member not found');
 
-    const me = await User.findById(req.user._id).select(
-      'connections outgoingRequests incomingRequests'
-    );
+    const me = req.user
+      ? await User.findById(req.user._id).select('connections outgoingRequests incomingRequests')
+      : null;
 
     let relation = 'none';
-    if (user._id.equals(req.user._id)) relation = 'self';
-    else if (me.connections.some((id) => id.equals(user._id))) relation = 'connected';
-    else if (me.outgoingRequests.some((id) => id.equals(user._id))) relation = 'outgoing';
-    else if (me.incomingRequests.some((id) => id.equals(user._id))) relation = 'incoming';
+    if (req.user && user._id.equals(req.user._id)) relation = 'self';
+    else if (me?.connections.some((id) => id.equals(user._id))) relation = 'connected';
+    else if (me?.outgoingRequests.some((id) => id.equals(user._id))) relation = 'outgoing';
+    else if (me?.incomingRequests.some((id) => id.equals(user._id))) relation = 'incoming';
 
-    const myConnSet = new Set((me.connections || []).map((id) => String(id)));
+    const myConnSet = new Set((me?.connections || []).map((id) => String(id)));
     const mutualCount =
-      relation === 'self'
+      !req.user || relation === 'self'
         ? 0
         : (user.connections || []).filter((id) => myConnSet.has(String(id))).length;
 

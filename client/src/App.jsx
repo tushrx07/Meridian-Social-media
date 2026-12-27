@@ -9,6 +9,7 @@ import { ToastProvider } from './context/ToastContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import { BrandMark } from './components/ui';
 import Layout from './components/Layout';
+import AuthModal from './components/AuthModal';
 import AuthPage from './pages/AuthPage';
 
 const FeedPage = lazy(() => import('./pages/FeedPage'));
@@ -20,6 +21,7 @@ const ReelsPage = lazy(() => import('./pages/ReelsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const StyleguidePage = lazy(() => import('./pages/StyleguidePage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 
 function PageFallback() {
   return (
@@ -41,6 +43,15 @@ function ScrollToTop() {
   return null;
 }
 
+function ProtectedRoute({ children }) {
+  const { user, openAuthModal } = useAuth();
+  useEffect(() => {
+    if (!user) openAuthModal('login');
+  }, [user, openAuthModal]);
+  if (!user) return <Navigate to="/" replace />;
+  return children;
+}
+
 function AppRoutes() {
   const { user, loading } = useAuth();
 
@@ -52,22 +63,14 @@ function AppRoutes() {
     );
   }
 
-  if (!user) {
-    return (
-      <Suspense fallback={<PageFallback />}>
-        <Routes>
-          {import.meta.env.DEV && <Route path="/styleguide" element={<StyleguidePage />} />}
-          <Route path="*" element={<AuthPage />} />
-        </Routes>
-      </Suspense>
-    );
-  }
-
   return (
     <>
       <ScrollToTop />
+      <AuthModal />
       <Suspense fallback={<PageFallback />}>
         <Routes>
+          <Route path="/auth" element={user ? <Navigate to="/" replace /> : <AuthPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route element={<Layout />}>
             <Route path="/" element={<FeedPage />} />
             <Route path="/explore" element={<NetworkPage />} />
@@ -75,10 +78,38 @@ function AppRoutes() {
             <Route path="/network" element={<Navigate to="/explore" replace />} />
             <Route path="/p/:postId" element={<PostDetailPage />} />
             <Route path="/reels" element={<ReelsPage />} />
-            <Route path="/messages" element={<MessagesPage />} />
-            <Route path="/messages/:conversationId" element={<MessagesPage />} />
-            <Route path="/notifications" element={<NotificationsPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
+            <Route
+              path="/messages"
+              element={
+                <ProtectedRoute>
+                  <MessagesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/messages/:conversationId"
+              element={
+                <ProtectedRoute>
+                  <MessagesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/notifications"
+              element={
+                <ProtectedRoute>
+                  <NotificationsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/settings"
+              element={
+                <ProtectedRoute>
+                  <SettingsPage />
+                </ProtectedRoute>
+              }
+            />
             <Route path="/profile/:username" element={<ProfilePage />} />
             {import.meta.env.DEV && <Route path="/styleguide" element={<StyleguidePage />} />}
             <Route path="*" element={<Navigate to="/" replace />} />

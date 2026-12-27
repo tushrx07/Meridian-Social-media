@@ -1,7 +1,7 @@
 import express from 'express';
 import Story from '../models/Story.js';
-import { requireAuth } from '../middleware/auth.js';
-import { upload } from '../middleware/upload.js';
+import { requireAuth, optionalAuth } from '../middleware/auth.js';
+import { upload, verifyUploadedMedia, getUploadedUrl } from '../middleware/upload.js';
 import { AppError, asyncHandler } from '../utils/AppError.js';
 
 const router = express.Router();
@@ -33,15 +33,19 @@ function serializeStory(doc, userId) {
 
 router.get(
   '/',
-  requireAuth,
+  optionalAuth,
   asyncHandler(async (req, res) => {
-    const stories = await Story.find({ expiresAt: { $gt: new Date() } })
+    const query = { expiresAt: { $gt: new Date() } };
+    if (!req.user) {
+      query.closeFriendsOnly = { $ne: true };
+    }
+    const stories = await Story.find(query)
       .sort({ createdAt: -1 })
       .populate('author', 'name username avatar headline verified')
       .populate('viewers', 'name username avatar verified');
 
     res.json({
-      stories: stories.map((s) => serializeStory(s, req.user._id)),
+      stories: stories.map((s) => serializeStory(s, req.user?._id || null)),
     });
   })
 );
@@ -50,12 +54,13 @@ router.post(
   '/',
   requireAuth,
   upload.single('image'),
+  verifyUploadedMedia(),
   asyncHandler(async (req, res) => {
     const caption = (req.body.caption || '').trim();
     const backdrop = req.body.backdrop || '#1A1A1A';
     const closeFriendsOnly =
       req.body.closeFriendsOnly === 'true' || req.body.closeFriendsOnly === true;
-    const image = req.file ? `/uploads/${req.file.filename}` : '';
+    const image = req.file ? getUploadedUrl(req.file) : '';
 
     if (!caption && !image) {
       throw new AppError(400, 'EMPTY_STORY', 'Add a note or a photo for your story.');

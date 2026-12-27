@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { api } from '../api/client';
+import { api, API_ORIGIN } from '../api/client';
 import { useAuth } from './AuthContext';
 
 const SocketContext = createContext(null);
@@ -51,10 +51,8 @@ export function SocketProvider({ children }) {
     loadConversations();
     loadNotifications();
 
-    const token = localStorage.getItem('meridian_token');
-    const socket = io('/', {
+    const socket = io(API_ORIGIN || '/', {
       withCredentials: true,
-      auth: { token },
     });
     socketRef.current = socket;
 

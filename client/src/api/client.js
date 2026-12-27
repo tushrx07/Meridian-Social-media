@@ -1,16 +1,10 @@
 import axios from 'axios';
 
-export const api = axios.create({
-  baseURL: '/api',
-  withCredentials: true,
-});
+export const API_ORIGIN = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('meridian_token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
+export const api = axios.create({
+  baseURL: API_ORIGIN ? `${API_ORIGIN}/api` : '/api',
+  withCredentials: true,
 });
 
 export function formatRelativeTime(dateStr) {

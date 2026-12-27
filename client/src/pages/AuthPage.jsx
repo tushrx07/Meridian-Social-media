@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { BrandMark, Button, Input } from '../components/ui';
 
 export default function AuthPage() {
-  const { login, register } = useAuth();
+  const { login, register, forgotPassword } = useAuth();
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState({
     name: '',
@@ -13,22 +13,27 @@ export default function AuthPage() {
     password: '',
   });
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    setNotice('');
     setLoading(true);
     try {
       if (mode === 'login') {
         await login(form.identifier, form.password);
-      } else {
+      } else if (mode === 'register') {
         await register({
           name: form.name,
           username: form.username,
           email: form.email,
           password: form.password,
         });
+      } else if (mode === 'forgot') {
+        const res = await forgotPassword(form.email);
+        setNotice(res.message || 'If an account exists for that email, a reset link has been sent.');
       }
     } catch (err) {
       setError(err.response?.data?.error?.message || err.response?.data?.message || 'Sign in failed.');
@@ -72,6 +77,15 @@ export default function AuthPage() {
             </div>
           )}
 
+          {notice && (
+            <div
+              role="status"
+              className="text-[13px] text-[var(--color-text)] bg-[var(--color-bg-subtle)] border border-[var(--color-border)] rounded-[8px] px-3 py-2"
+            >
+              {notice}
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} className="space-y-3">
             {mode === 'login' ? (
               <Input
@@ -82,6 +96,17 @@ export default function AuthPage() {
                 onChange={(e) => setForm({ ...form, identifier: e.target.value })}
                 placeholder="you@example.com"
                 autoComplete="username"
+              />
+            ) : mode === 'forgot' ? (
+              <Input
+                required
+                id="auth-forgot-email"
+                type="email"
+                label="Account email"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                placeholder="you@example.com"
+                autoComplete="email"
               />
             ) : (
               <>
@@ -116,20 +141,44 @@ export default function AuthPage() {
               </>
             )}
 
-            <Input
-              required
-              id="auth-password"
-              type="password"
-              label="Password"
-              minLength={6}
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-              placeholder="At least 6 characters"
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            />
+            {mode !== 'forgot' && (
+              <Input
+                required
+                id="auth-password"
+                type="password"
+                label="Password"
+                minLength={6}
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                placeholder="At least 6 characters"
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              />
+            )}
+
+            {mode === 'login' && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot');
+                    setError('');
+                    setNotice('');
+                  }}
+                  className="text-[12px] text-[var(--color-accent)] hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
+            )}
 
             <Button type="submit" disabled={loading} className="w-full mt-1">
-              {loading ? 'Please wait...' : mode === 'login' ? 'Log in' : 'Sign up'}
+              {loading
+                ? 'Please wait...'
+                : mode === 'login'
+                  ? 'Log in'
+                  : mode === 'register'
+                    ? 'Sign up'
+                    : 'Send reset link'}
             </Button>
           </form>
 

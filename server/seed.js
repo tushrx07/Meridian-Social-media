@@ -1,5 +1,7 @@
 import 'dotenv/config';
-import { connectDB } from './config/db.js';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { connectDB, disconnectDB } from './config/db.js';
 import User from './models/User.js';
 import Post from './models/Post.js';
 import Story from './models/Story.js';
@@ -7,8 +9,7 @@ import Conversation from './models/Conversation.js';
 import Message from './models/Message.js';
 import Notification from './models/Notification.js';
 
-async function seed() {
-  await connectDB();
+export async function seedDatabase({ silent = false } = {}) {
 
   await Promise.all([
     User.deleteMany({}),
@@ -218,13 +219,23 @@ async function seed() {
     },
   ]);
 
-  console.log('[Seed] Meridian database populated successfully.');
-  console.log('[Seed] Demo Login 1: tushar@meridian.org / password123');
-  console.log('[Seed] Demo Login 2: aarav@meridian.org / password123');
-  process.exit(0);
+  if (!silent) {
+    console.log('[Seed] Meridian database populated successfully.');
+    console.log('[Seed] Demo Login 1: tushar@meridian.org / password123');
+    console.log('[Seed] Demo Login 2: aarav@meridian.org / password123');
+  }
 }
 
-seed().catch((err) => {
-  console.error('[Seed] Failed:', err);
-  process.exit(1);
-});
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  connectDB()
+    .then(() => seedDatabase())
+    .then(() => disconnectDB())
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error('[Seed] Failed:', err);
+      process.exit(1);
+    });
+}
