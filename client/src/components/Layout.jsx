@@ -38,7 +38,7 @@ export default function Layout() {
     totalUnreadMessages,
     markAllNotificationsRead,
   } = useSocket();
-  const { preference, setPreference } = useTheme();
+  const { preference, resolvedTheme, setPreference } = useTheme();
   const { showToast } = useToast();
 
   const [drawer, setDrawer] = useState(null); // 'search' | 'notifs' | null
@@ -340,6 +340,7 @@ export default function Layout() {
         {/* Bottom More Menu */}
         <DropdownMenu
           align="left"
+          direction="up"
           items={moreMenuItems}
           trigger={
             <button type="button" aria-label="More options" className={`w-full ${navLinkClass(false)}`}>
@@ -536,6 +537,16 @@ export default function Layout() {
             </div>
           </IconButton>
           <IconButton
+            label={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            onClick={() => setPreference(resolvedTheme === 'dark' ? 'light' : 'dark')}
+          >
+            {resolvedTheme === 'dark' ? (
+              <Sun className="w-5 h-5" strokeWidth={1.75} />
+            ) : (
+              <Moon className="w-5 h-5" strokeWidth={1.75} />
+            )}
+          </IconButton>
+          <IconButton
             label="Messages"
             onClick={() => requireAuthAction(() => navigate('/messages'))}
           >
@@ -548,6 +559,15 @@ export default function Layout() {
               )}
             </div>
           </IconButton>
+          <DropdownMenu
+            align="right"
+            items={moreMenuItems}
+            trigger={
+              <IconButton label="More options">
+                <Menu className="w-6 h-6" strokeWidth={1.75} />
+              </IconButton>
+            }
+          />
         </div>
       </header>
 

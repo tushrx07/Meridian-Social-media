@@ -9,6 +9,10 @@ import {
   CheckCheck,
   X,
   ArrowLeft,
+  Mic,
+  Square,
+  Trash2,
+  Send,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -17,6 +21,12 @@ import { formatRelativeTime } from '../api/client';
 import Avatar from '../components/Avatar';
 
 const DM_REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+
+function formatDuration(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 export default function MessagesPage() {
   const { user } = useAuth();
@@ -37,15 +47,26 @@ export default function MessagesPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [mobileShowThread, setMobileShowThread] = useState(false);
   const [text, setText] = useState('');
-  const [imageFile, setImageFile] = useState(null);
-  const [imagePreview, setImagePreview] = useState('');
+  const [mediaFile, setMediaFile] = useState(null);
+  const [mediaPreview, setMediaPreview] = useState('');
+  const [mediaPreviewType, setMediaPreviewType] = useState('');
   const [reactingMsgId, setReactingMsgId] = useState(null);
+
+  // Voice recorder state
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const recorderRef = useRef(null);
+  const recordStreamRef = useRef(null);
+  const recordChunksRef = useRef([]);
+  const recordTimerRef = useRef(null);
+  const discardRecordRef = useRef(false);
+
   const scrollRef = useRef(null);
   const prevConvRef = useRef(null);
   const typingTimer = useRef(null);
 
   useEffect(() => {
-    if (!selectedId && conversations.length > 0) {
+    if (!selectedId && conversations.length > 0 && window.innerWidth >= 768) {
       setSelectedId(conversations[0]._id);
     }
   }, [conversations, selectedId]);
@@ -54,7 +75,6 @@ export default function MessagesPage() {
     if (selectedId) fetchMessages(selectedId);
   }, [selectedId, fetchMessages]);
 
-  // Close reaction popover on Escape
   useEffect(() => {
     if (!reactingMsgId) return;
     function onKey(e) {
@@ -64,13 +84,19 @@ export default function MessagesPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [reactingMsgId]);
 
+  useEffect(() => {
+    return () => {
+      clearInterval(recordTimerRef.current);
+      recordStreamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
   const activeConv = conversations.find((c) => c._id === selectedId);
   const other = activeConv?.participants?.find((p) => String(p._id) !== String(user?._id));
   const messages = selectedId ? messagesByConv[selectedId] || [] : [];
   const isTyping = selectedId ? Boolean(typingByConv[selectedId]) : false;
   const isOnline = other ? onlineIds.includes(other._id) : false;
 
-  // Smart scroll: instant when switching conversations, smooth when new messages arrive
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -87,15 +113,23 @@ export default function MessagesPage() {
     }
   }, [messages.length, isTyping, selectedId, markConversationRead]);
 
-  function handleSelectImage(file) {
-    if (imagePreview) URL.revokeObjectURL(imagePreview);
+  function handleSelectMedia(file) {
+    if (mediaPreview) URL.revokeObjectURL(mediaPreview);
     if (!file) {
-      setImageFile(null);
-      setImagePreview('');
+      setMediaFile(null);
+      setMediaPreview('');
+      setMediaPreviewType('');
       return;
     }
-    setImageFile(file);
-    setImagePreview(URL.createObjectURL(file));
+    setMediaFile(file);
+    setMediaPreview(URL.createObjectURL(file));
+    setMediaPreviewType(
+      file.type?.startsWith('video/')
+        ? 'video'
+        : file.type?.startsWith('audio/')
+          ? 'audio'
+          : 'image'
+    );
   }
 
   function handleInputChange(val) {
@@ -108,50 +142,141 @@ export default function MessagesPage() {
     }, 1200);
   }
 
+  async function startVoiceRecording() {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showToast('Voice recording is not supported in this browser.', 'error');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordStreamRef.current = stream;
+      recordChunksRef.current = [];
+      discardRecordRef.current = false;
+
+      const preferredTypes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+      ];
+      const mimeType = preferredTypes.find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recordChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        clearInterval(recordTimerRef.current);
+        stream.getTracks().forEach((t) => t.stop());
+        recordStreamRef.current = null;
+        setRecording(false);
+        setRecordSeconds(0);
+
+        if (discardRecordRef.current || recordChunksRef.current.length === 0) {
+          recordChunksRef.current = [];
+          return;
+        }
+
+        const actualMime = recorder.mimeType || 'audio/webm';
+        const ext = actualMime.includes('mp4') ? 'm4a' : actualMime.includes('ogg') ? 'ogg' : 'webm';
+        const blob = new Blob(recordChunksRef.current, { type: actualMime });
+        recordChunksRef.current = [];
+        const voiceFile = new File([blob], `voice-${Date.now()}.${ext}`, { type: actualMime });
+
+        if (!selectedId) return;
+        try {
+          await sendMessage(selectedId, '', voiceFile);
+        } catch (err) {
+          showToast(
+            err.response?.data?.error?.message || err.response?.data?.message || 'Voice note failed to send',
+            'error'
+          );
+        }
+      };
+
+      recorder.start(250);
+      setRecording(true);
+      setRecordSeconds(0);
+      recordTimerRef.current = setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      showToast('Microphone permission is required for voice messages.', 'error');
+    }
+  }
+
+  function stopVoiceRecording(discard = false) {
+    discardRecordRef.current = discard;
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    } else {
+      clearInterval(recordTimerRef.current);
+      recordStreamRef.current?.getTracks().forEach((t) => t.stop());
+      setRecording(false);
+      setRecordSeconds(0);
+    }
+  }
+
   async function handleSend(e) {
     e.preventDefault();
     if (!selectedId) return;
     const trimmed = text.trim();
-    const fileToSend = imageFile;
+    const fileToSend = mediaFile;
 
     if (!trimmed && !fileToSend) {
       sendMessage(selectedId, '❤️', null).catch(() => showToast('Failed to send', 'error'));
       return;
     }
 
-    // Clear input immediately for zero-lag feel
     setText('');
-    handleSelectImage(null);
+    handleSelectMedia(null);
     emitTyping(selectedId, other?._id, false);
 
     try {
       await sendMessage(selectedId, trimmed, fileToSend);
-    } catch {
-      showToast('Message failed to send', 'error');
+    } catch (err) {
+      showToast(
+        err.response?.data?.error?.message || err.response?.data?.message || 'Message failed to send',
+        'error'
+      );
     }
+  }
+
+  function getLastMessageLabel(conv) {
+    if (typingByConv[conv._id]) return 'Typing...';
+    const last = conv.lastMessage;
+    if (!last) return 'Active';
+    if (last.text) return last.text;
+    if (last.mediaType === 'video') return 'Sent a video';
+    if (last.mediaType === 'audio') return 'Sent a voice message';
+    if (last.image || last.mediaUrl) return 'Sent a photo';
+    return 'Active';
   }
 
   return (
     <div
       data-lenis-prevent
-      className="h-[calc(100vh-3.5rem)] md:h-screen bg-white dark:bg-black grid md:grid-cols-12 overflow-hidden"
+      className="h-[calc(100dvh-3.5rem-3.25rem)] md:h-screen bg-[var(--color-bg)] text-[var(--color-text)] grid md:grid-cols-12 overflow-hidden"
     >
-      {/* Left Instagram DM Inbox */}
+      {/* Left Inbox */}
       <aside
-        className={`md:col-span-4 lg:col-span-4 border-r border-ig-border dark:border-ig-darkBorder flex-col min-h-0 ${
+        className={`md:col-span-4 lg:col-span-4 border-r border-[var(--color-border)] flex-col min-h-0 ${
           mobileShowThread ? 'hidden md:flex' : 'flex'
         }`}
       >
-        <div className="px-6 pt-7 pb-4 flex items-center justify-between shrink-0">
+        <div className="px-5 md:px-6 pt-5 md:pt-7 pb-3 flex items-center justify-between shrink-0">
           <h1 className="text-xl font-bold">{user?.username}</h1>
-          <span className="text-xs text-ig-muted dark:text-ig-darkMuted">
+          <span className="text-xs text-[var(--color-text-secondary)]">
             {onlineIds.length} active
           </span>
         </div>
 
-        {/* Active Notes / Online Strip */}
         {(user?.connections || []).length > 0 && (
-          <div className="px-5 pb-4 flex gap-4 overflow-x-auto no-scrollbar shrink-0">
+          <div className="px-5 pb-3 flex gap-4 overflow-x-auto no-scrollbar shrink-0">
             {(user.connections || []).map((conn) => (
               <button
                 key={conn._id}
@@ -163,7 +288,7 @@ export default function MessagesPage() {
                 className="flex flex-col items-center gap-1.5 shrink-0 w-16 active:scale-95 transition-transform"
               >
                 <Avatar user={conn} size="lg" online={onlineIds.includes(conn._id)} />
-                <span className="text-xs text-ig-muted dark:text-ig-darkMuted truncate w-full text-center">
+                <span className="text-xs text-[var(--color-text-secondary)] truncate w-full text-center">
                   {conn.name.split(' ')[0]}
                 </span>
               </button>
@@ -171,7 +296,7 @@ export default function MessagesPage() {
           </div>
         )}
 
-        <div className="px-6 py-2 text-sm font-bold shrink-0">Messages</div>
+        <div className="px-5 md:px-6 py-2 text-sm font-bold shrink-0">Messages</div>
 
         <div className="flex-1 overflow-y-auto scroll-contain">
           {conversations.map((conv) => {
@@ -184,31 +309,27 @@ export default function MessagesPage() {
                   setSelectedId(conv._id);
                   setMobileShowThread(true);
                 }}
-                className={`w-full px-6 py-3 flex items-center gap-3 text-left transition-colors ${
-                  active
-                    ? 'bg-[#EFEFEF] dark:bg-[#262626]'
-                    : 'hover:bg-[#FAFAFA] dark:hover:bg-[#121212]'
+                className={`w-full px-5 md:px-6 py-3 flex items-center gap-3 text-left transition-colors ${
+                  active ? 'bg-[var(--color-bg-hover)]' : 'hover:bg-[var(--color-bg-subtle)]'
                 }`}
               >
                 <Avatar user={peer} size="lg" online={onlineIds.includes(peer?._id)} />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium truncate">{peer?.name}</div>
-                  <div className="flex items-center gap-1 text-xs text-ig-muted dark:text-ig-darkMuted mt-0.5">
+                  <div className="flex items-center gap-1 text-xs text-[var(--color-text-secondary)] mt-0.5">
                     <span
                       className={`truncate ${
-                        conv.unreadCount > 0 ? 'font-bold text-[#262626] dark:text-white' : ''
+                        conv.unreadCount > 0 ? 'font-bold text-[var(--color-text)]' : ''
                       }`}
                     >
-                      {typingByConv[conv._id]
-                        ? 'Typing...'
-                        : conv.lastMessage?.text || (conv.lastMessage?.image ? 'Sent a photo' : 'Active')}
+                      {getLastMessageLabel(conv)}
                     </span>
                     <span>·</span>
                     <span className="shrink-0">{formatRelativeTime(conv.lastMessageAt)}</span>
                   </div>
                 </div>
                 {conv.unreadCount > 0 && !active && (
-                  <span className="w-2.5 h-2.5 rounded-full bg-ig-blue shrink-0" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[var(--color-accent)] shrink-0" />
                 )}
               </button>
             );
@@ -216,7 +337,7 @@ export default function MessagesPage() {
         </div>
       </aside>
 
-      {/* Right Instagram DM Thread */}
+      {/* Right DM Thread */}
       <section
         className={`md:col-span-8 lg:col-span-8 flex-col min-h-0 ${
           mobileShowThread ? 'flex' : 'hidden md:flex'
@@ -224,43 +345,61 @@ export default function MessagesPage() {
       >
         {!activeConv ? (
           <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
-            <div className="w-24 h-24 rounded-full border-2 border-[#262626] dark:border-white flex items-center justify-center mb-4">
-              <MessageCircle className="w-11 h-11 stroke-[1.4]" />
+            <div className="w-20 h-20 rounded-full border-2 border-[var(--color-text)] flex items-center justify-center mb-4">
+              <MessageCircle className="w-10 h-10 stroke-[1.4]" />
             </div>
             <h2 className="text-xl font-normal">Your messages</h2>
-            <p className="text-sm text-ig-muted dark:text-ig-darkMuted mt-1">
-              Send private photos and live messages to a friend.
+            <p className="text-sm text-[var(--color-text-secondary)] mt-1">
+              Send private photos, videos, voice notes, and live messages.
             </p>
           </div>
         ) : (
           <>
             {/* Thread Header */}
-            <div className="px-4 md:px-6 py-3.5 border-b border-ig-border dark:border-ig-darkBorder flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2.5">
+            <div className="px-4 md:px-6 py-3 border-b border-[var(--color-border)] flex items-center justify-between shrink-0 gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <button
-                  onClick={() => setMobileShowThread(false)}
+                  type="button"
+                  onClick={() => {
+                    setMobileShowThread(false);
+                    setSelectedId(null);
+                  }}
                   className="md:hidden p-1.5 -ml-1 hover:opacity-70"
                   aria-label="Back to inbox"
                 >
                   <ArrowLeft className="w-5 h-5" />
                 </button>
-                <Link to={`/profile/${other?.username}`} className="flex items-center gap-3">
+                <Link to={`/profile/${other?.username}`} className="flex items-center gap-3 min-w-0">
                   <Avatar user={other} size="md" online={isOnline} />
-                  <div>
-                    <div className="text-base font-semibold leading-tight">{other?.name}</div>
-                    <div className="text-xs text-ig-muted dark:text-ig-darkMuted">
+                  <div className="min-w-0">
+                    <div className="text-base font-semibold leading-tight truncate">{other?.name}</div>
+                    <div className="text-xs text-[var(--color-text-secondary)] truncate">
                       {isTyping
                         ? 'Typing...'
                         : isOnline
-                        ? 'Active now'
-                        : `Active ${formatRelativeTime(other?.lastSeen)}`}
+                          ? 'Active now'
+                          : `Active ${formatRelativeTime(other?.lastSeen)}`}
                     </div>
                   </div>
                 </Link>
               </div>
-              <Link to={`/profile/${other?.username}`} className="ig-btn-gray text-xs">
-                View profile
-              </Link>
+              <div className="flex items-center gap-2 shrink-0">
+                <Link to={`/profile/${other?.username}`} className="ig-btn-gray text-xs">
+                  View profile
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileShowThread(false);
+                    setSelectedId(null);
+                  }}
+                  className="hidden md:inline-flex p-1.5 rounded-lg hover:bg-[var(--color-bg-hover)] text-[var(--color-text-secondary)]"
+                  aria-label="Close conversation"
+                  title="Close conversation"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* Message Stream */}
@@ -272,6 +411,9 @@ export default function MessagesPage() {
               {messages.map((m) => {
                 const mine = String(m.sender?._id || m.sender) === String(user?._id);
                 const read = m.readBy?.some((id) => String(id) === String(other?._id));
+                const mUrl = m.mediaUrl || m.image || '';
+                const mType = m.mediaType || (mUrl ? 'image' : '');
+
                 return (
                   <motion.div
                     key={m._id}
@@ -280,26 +422,41 @@ export default function MessagesPage() {
                     transition={{ duration: 0.16, ease: 'easeOut' }}
                     className={`flex flex-col group ${mine ? 'items-end' : 'items-start'}`}
                   >
-                    <div className="flex items-end gap-2 max-w-[78%] md:max-w-[72%]">
+                    <div className="flex items-end gap-2 max-w-[84%] md:max-w-[72%]">
                       {!mine && <Avatar user={other} size="xs" />}
                       <div className="relative">
                         <div
                           onDoubleClick={() => {
                             if (!m.optimistic) reactToMessage(m._id, '❤️', selectedId);
                           }}
-                          className={`rounded-[16px] px-4 py-2 text-[14px] leading-snug cursor-pointer select-text ${
+                          className={`rounded-[16px] px-3.5 py-2 text-[14px] leading-snug cursor-pointer select-text ${
                             mine
                               ? 'bg-[var(--color-accent)] text-[var(--color-text-inverse)]'
                               : 'bg-[var(--color-bg-hover)] text-[var(--color-text)]'
                           }`}
                         >
-                          {m.image && (
+                          {mUrl && mType === 'video' && (
+                            <video
+                              src={mUrl}
+                              controls
+                              playsInline
+                              className="rounded-xl mb-1.5 max-h-64 max-w-full bg-black"
+                            />
+                          )}
+                          {mUrl && mType === 'audio' && (
+                            <audio
+                              src={mUrl}
+                              controls
+                              className="max-w-[230px] sm:max-w-[270px] h-9 my-0.5"
+                            />
+                          )}
+                          {mUrl && mType === 'image' && (
                             <img
-                              src={m.image}
+                              src={mUrl}
                               alt=""
                               loading="lazy"
                               decoding="async"
-                              className="rounded-2xl mb-1.5 max-h-64 object-cover"
+                              className="rounded-xl mb-1.5 max-h-64 object-cover"
                             />
                           )}
                           {m.text}
@@ -314,7 +471,7 @@ export default function MessagesPage() {
                             {m.reactions.map((r, i) => (
                               <span
                                 key={i}
-                                className="px-1.5 py-0.5 rounded-full bg-white dark:bg-[#262626] border border-ig-border dark:border-ig-darkBorder text-xs shadow-sm"
+                                className="px-1.5 py-0.5 rounded-full bg-[var(--color-bg)] border border-[var(--color-border)] text-xs shadow-sm"
                               >
                                 {r.symbol}
                               </span>
@@ -331,7 +488,7 @@ export default function MessagesPage() {
                             }}
                             className={`absolute top-1/2 -translate-y-1/2 ${
                               mine ? '-left-8' : '-right-8'
-                            } opacity-0 group-hover:opacity-100 p-1 text-ig-muted transition-opacity`}
+                            } opacity-0 group-hover:opacity-100 p-1 text-[var(--color-text-secondary)] transition-opacity`}
                           >
                             <Smile className="w-4 h-4" />
                           </button>
@@ -345,11 +502,12 @@ export default function MessagesPage() {
                             onClick={(e) => e.stopPropagation()}
                             className={`absolute -top-10 ${
                               mine ? 'right-0' : 'left-0'
-                            } flex items-center gap-1 bg-white dark:bg-[#262626] rounded-full px-2.5 py-1 shadow-xl border border-ig-border dark:border-ig-darkBorder z-20`}
+                            } flex items-center gap-1 bg-[var(--color-bg)] rounded-full px-2.5 py-1 shadow-xl border border-[var(--color-border)] z-20`}
                           >
                             {DM_REACTIONS.map((sym) => (
                               <button
                                 key={sym}
+                                type="button"
                                 onClick={() => {
                                   reactToMessage(m._id, sym, selectedId);
                                   setReactingMsgId(null);
@@ -365,8 +523,8 @@ export default function MessagesPage() {
                     </div>
 
                     {mine && read && !m.optimistic && (
-                      <span className="mt-1 text-[11px] text-ig-muted flex items-center gap-1 px-1">
-                        <CheckCheck className="w-3 h-3 text-ig-blue" /> Seen
+                      <span className="mt-1 text-[11px] text-[var(--color-text-secondary)] flex items-center gap-1 px-1">
+                        <CheckCheck className="w-3 h-3 text-[var(--color-accent)]" /> Seen
                       </span>
                     )}
                   </motion.div>
@@ -376,27 +534,37 @@ export default function MessagesPage() {
               {isTyping && (
                 <div className="flex items-center gap-2">
                   <Avatar user={other} size="xs" />
-                  <div className="inline-flex items-center gap-1 px-4 py-3 rounded-full bg-[#EFEFEF] dark:bg-[#262626]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-ig-muted typing-dot" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-ig-muted typing-dot" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-ig-muted typing-dot" />
+                  <div className="inline-flex items-center gap-1 px-4 py-3 rounded-full bg-[var(--color-bg-hover)]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-text-secondary)] typing-dot" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-text-secondary)] typing-dot" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-text-secondary)] typing-dot" />
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Rounded Pill DM Input with Photo Preview */}
-            <form onSubmit={handleSend} className="p-4 shrink-0 space-y-2">
-              {imagePreview && (
+            {/* Composer */}
+            <form onSubmit={handleSend} className="p-3 md:p-4 shrink-0 space-y-2 border-t border-[var(--color-border)] md:border-t-0">
+              {mediaPreview && (
                 <div className="relative inline-block ml-2">
-                  <img
-                    src={imagePreview}
-                    alt="Attachment preview"
-                    className="h-20 w-20 object-cover rounded-xl border border-ig-border dark:border-ig-darkBorder"
-                  />
+                  {mediaPreviewType === 'video' ? (
+                    <video
+                      src={mediaPreview}
+                      muted
+                      playsInline
+                      className="h-20 w-28 object-cover rounded-xl border border-[var(--color-border)] bg-black"
+                    />
+                  ) : (
+                    <img
+                      src={mediaPreview}
+                      alt="Attachment preview"
+                      className="h-20 w-20 object-cover rounded-xl border border-[var(--color-border)]"
+                    />
+                  )}
                   <button
                     type="button"
-                    onClick={() => handleSelectImage(null)}
+                    onClick={() => handleSelectMedia(null)}
+                    aria-label="Remove attachment"
                     className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-black/80 text-white flex items-center justify-center"
                   >
                     <X className="w-3 h-3" />
@@ -404,41 +572,82 @@ export default function MessagesPage() {
                 </div>
               )}
 
-              <div className="flex items-center gap-2.5 px-4 py-2 rounded-full border border-ig-border dark:border-ig-darkBorder focus-within:border-ig-blue/60 transition-colors">
-                <label className="cursor-pointer hover:opacity-70 transition-opacity">
-                  <ImageIcon className="w-5 h-5" />
+              {recording ? (
+                <div className="flex items-center justify-between gap-3 px-4 py-2 rounded-full border border-[var(--color-danger)] bg-[var(--color-bg-subtle)]">
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[var(--color-danger)] animate-pulse" />
+                    <span className="font-medium">Recording</span>
+                    <span className="font-mono text-xs text-[var(--color-text-secondary)]">
+                      {formatDuration(recordSeconds)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => stopVoiceRecording(true)}
+                      aria-label="Cancel voice recording"
+                      className="p-1.5 rounded-full text-[var(--color-text-secondary)] hover:text-[var(--color-danger)]"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stopVoiceRecording(false)}
+                      aria-label="Send voice message"
+                      className="px-3 py-1 rounded-full bg-[var(--color-accent)] text-[var(--color-text-inverse)] text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <Square className="w-3 h-3 fill-current" /> Send
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-full border border-[var(--color-border)] focus-within:border-[var(--color-accent)] transition-colors">
+                  <label className="cursor-pointer hover:opacity-70 transition-opacity" title="Attach photo or video">
+                    <ImageIcon className="w-5 h-5" />
+                    <input
+                      type="file"
+                      accept="image/*,video/*"
+                      className="hidden"
+                      onChange={(e) => handleSelectMedia(e.target.files?.[0] || null)}
+                    />
+                  </label>
+
                   <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => handleSelectImage(e.target.files?.[0] || null)}
+                    value={text}
+                    onChange={(e) => handleInputChange(e.target.value)}
+                    placeholder="Message..."
+                    className="flex-1 min-w-0 bg-transparent text-sm focus:outline-none"
                   />
-                </label>
 
-                <input
-                  value={text}
-                  onChange={(e) => handleInputChange(e.target.value)}
-                  placeholder="Message..."
-                  className="flex-1 bg-transparent text-sm focus:outline-none"
-                />
-
-                {text.trim() || imageFile ? (
-                  <button
-                    type="submit"
-                    className="text-sm font-semibold text-ig-blue hover:opacity-80 active:scale-95 transition-all"
-                  >
-                    Send
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    title="Send heart"
-                    className="hover:scale-110 active:scale-90 transition-transform"
-                  >
-                    <Heart className="w-5 h-5 text-ig-red" fill="#FF3040" />
-                  </button>
-                )}
-              </div>
+                  {text.trim() || mediaFile ? (
+                    <button
+                      type="submit"
+                      className="text-sm font-semibold text-[var(--color-accent)] hover:opacity-80 active:scale-95 transition-all inline-flex items-center gap-1"
+                    >
+                      <Send className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={startVoiceRecording}
+                        aria-label="Record voice message"
+                        title="Record voice message"
+                        className="p-1 text-[var(--color-text-secondary)] hover:text-[var(--color-accent)] transition-colors"
+                      >
+                        <Mic className="w-5 h-5" />
+                      </button>
+                      <button
+                        type="submit"
+                        title="Send heart"
+                        className="hover:scale-110 active:scale-90 transition-transform"
+                      >
+                        <Heart className="w-5 h-5 text-[var(--color-like)]" fill="currentColor" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </form>
           </>
         )}

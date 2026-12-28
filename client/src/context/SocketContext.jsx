@@ -188,15 +188,24 @@ export function SocketProvider({ children }) {
   }, []);
 
   const sendMessage = useCallback(
-    async (conversationId, text, imageFile = null) => {
+    async (conversationId, text, mediaFile = null) => {
       const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const localPreview = imageFile ? URL.createObjectURL(imageFile) : null;
+      const localPreview = mediaFile ? URL.createObjectURL(mediaFile) : null;
+      const inferredType = mediaFile
+        ? mediaFile.type?.startsWith('video/')
+          ? 'video'
+          : mediaFile.type?.startsWith('audio/')
+            ? 'audio'
+            : 'image'
+        : '';
       const optimisticMsg = {
         _id: tempId,
         optimistic: true,
         sender: user,
         text: text || '',
-        image: localPreview,
+        image: inferredType === 'image' ? localPreview : '',
+        mediaUrl: localPreview || '',
+        mediaType: inferredType,
         reactions: [],
         readBy: [],
         createdAt: new Date().toISOString(),
@@ -220,7 +229,7 @@ export function SocketProvider({ children }) {
       try {
         const form = new FormData();
         if (text) form.append('text', text);
-        if (imageFile) form.append('image', imageFile);
+        if (mediaFile) form.append('media', mediaFile);
         const { data } = await api.post(`/messages/conversations/${conversationId}/messages`, form);
         const realMsg = data.message;
 

@@ -20,6 +20,8 @@ const messageSchema = new mongoose.Schema(
     recipient: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     text: { type: String, trim: true, maxlength: 4000, default: '' },
     image: { type: String, default: '' },
+    mediaUrl: { type: String, default: '' },
+    mediaType: { type: String, enum: ['', 'image', 'video', 'audio'], default: '' },
     readBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     deliveredTo: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     reactions: [messageReactionSchema],

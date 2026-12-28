@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import Conversation from '../models/Conversation.js';
 import Message from '../models/Message.js';
 import { requireAuth } from '../middleware/auth.js';
-import { upload, verifyUploadedMedia, getUploadedUrl } from '../middleware/upload.js';
+import { uploadMedia, verifyUploadedMedia, getUploadedUrl } from '../middleware/upload.js';
 import { AppError, asyncHandler } from '../utils/AppError.js';
 
 const router = express.Router();
@@ -101,8 +101,11 @@ router.get(
 router.post(
   '/conversations/:conversationId/messages',
   requireAuth,
-  upload.single('image'),
-  verifyUploadedMedia(),
+  uploadMedia.fields([
+    { name: 'media', maxCount: 1 },
+    { name: 'image', maxCount: 1 },
+  ]),
+  verifyUploadedMedia({ allowVideo: true, allowAudio: true }),
   asyncHandler(async (req, res) => {
     assertValidId(req.params.conversationId, 'conversationId');
     const conv = await Conversation.findOne({
@@ -115,9 +118,12 @@ router.post(
 
     const recipientId = conv.participants.find((p) => !p.equals(req.user._id)) || req.user._id;
     const text = (req.body.text || '').trim();
-    const image = req.file ? getUploadedUrl(req.file) : '';
+    const uploadedFile = req.files?.media?.[0] || req.files?.image?.[0] || req.file || null;
+    const uploadedUrl = uploadedFile ? getUploadedUrl(uploadedFile) : '';
+    const mediaType = uploadedFile ? uploadedFile.mediaKind || 'image' : '';
+    const image = mediaType === 'image' ? uploadedUrl : '';
 
-    if (!text && !image) {
+    if (!text && !uploadedUrl) {
       throw new AppError(400, 'EMPTY_MESSAGE', 'Message cannot be empty');
     }
 
@@ -130,6 +136,8 @@ router.post(
       recipient: recipientId,
       text,
       image,
+      mediaUrl: uploadedUrl,
+      mediaType,
       readBy: [req.user._id],
       deliveredTo: recipientOnline ? [req.user._id, recipientId] : [req.user._id],
     });

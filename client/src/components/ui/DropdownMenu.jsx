@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-export function DropdownMenu({ trigger, items = [], align = 'right' }) {
+export function DropdownMenu({ trigger, items = [], align = 'right', direction = 'down' }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
 
@@ -33,9 +33,9 @@ export function DropdownMenu({ trigger, items = [], align = 'right' }) {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: -4 }}
             transition={{ duration: 0.12, ease: [0.2, 0, 0, 1] }}
-            className={`absolute top-full mt-1.5 z-40 min-w-[200px] bg-[var(--color-bg)] border border-[var(--color-border)] rounded-[12px] shadow-floating p-1 ${
-              align === 'left' ? 'left-0' : 'right-0'
-            }`}
+            className={`absolute z-50 min-w-[200px] bg-[var(--color-bg)] border border-[var(--color-border)] rounded-[12px] shadow-floating p-1 ${
+              direction === 'up' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+            } ${align === 'left' ? 'left-0' : 'right-0'}`}
           >
             {items.map((item, idx) => {
               if (item.divider) {
