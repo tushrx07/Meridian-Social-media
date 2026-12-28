@@ -1,10 +1,13 @@
 import axios from 'axios';
 
 export const API_ORIGIN = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+const isVercelHost =
+  typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app');
 
 export const api = axios.create({
-  baseURL: API_ORIGIN ? `${API_ORIGIN}/api` : '/api',
+  baseURL: !isVercelHost && API_ORIGIN ? `${API_ORIGIN}/api` : '/api',
   withCredentials: true,
+  timeout: 15000,
 });
 
 export function formatRelativeTime(dateStr) {

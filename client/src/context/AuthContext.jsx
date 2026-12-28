@@ -20,7 +20,9 @@ export function AuthProvider({ children }) {
   }
 
   useEffect(() => {
-    refreshUser();
+    const fallbackTimer = setTimeout(() => setLoading(false), 1500);
+    refreshUser().finally(() => clearTimeout(fallbackTimer));
+    return () => clearTimeout(fallbackTimer);
   }, []);
 
   function openAuthModal(mode = 'login') {
