@@ -142,7 +142,7 @@ export default function CreatePostModal({ open, onClose, onCreated }) {
   }
 
   async function handleSubmit(e) {
-    e.preventDefault();
+    e?.preventDefault?.();
     if (!content.trim() && items.length === 0) return;
 
     const controller = new AbortController();
@@ -256,7 +256,7 @@ export default function CreatePostModal({ open, onClose, onCreated }) {
             )}
 
             {/* Split Body */}
-            <div className="grid md:grid-cols-12 flex-1 overflow-y-auto scroll-contain">
+            <div className="flex flex-col md:grid md:grid-cols-12 flex-1 overflow-y-auto scroll-contain">
               {/* Left Media Stage */}
               <div
                 onDragOver={(e) => {
@@ -269,7 +269,7 @@ export default function CreatePostModal({ open, onClose, onCreated }) {
                   setDragging(false);
                   addFiles(e.dataTransfer.files);
                 }}
-                className={`md:col-span-7 flex flex-col items-center justify-center p-4 min-h-[280px] md:min-h-[420px] border-b md:border-b-0 md:border-r border-[var(--color-border)] transition-colors ${
+                className={`md:col-span-7 shrink-0 flex flex-col items-center justify-center p-4 min-h-[220px] md:min-h-[420px] border-b md:border-b-0 md:border-r border-[var(--color-border)] transition-colors ${
                   dragging ? 'bg-[var(--color-accent-subtle)]' : 'bg-[var(--color-bg-subtle)]'
                 }`}
               >
