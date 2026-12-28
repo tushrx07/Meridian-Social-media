@@ -260,7 +260,7 @@ export default function MessagesPage() {
   return (
     <div
       data-lenis-prevent
-      className="h-[calc(100dvh-3.5rem-3.25rem)] md:h-screen bg-[var(--color-bg)] text-[var(--color-text)] grid md:grid-cols-12 overflow-hidden"
+      className="h-[calc(100dvh-3.5rem-3.25rem)] md:h-[100dvh] bg-[var(--color-bg)] text-[var(--color-text)] grid md:grid-cols-12 overflow-hidden"
     >
       {/* Left Inbox */}
       <aside
@@ -271,7 +271,7 @@ export default function MessagesPage() {
         <div className="px-5 md:px-6 pt-5 md:pt-7 pb-3 flex items-center justify-between shrink-0">
           <h1 className="text-xl font-bold">{user?.username}</h1>
           <span className="text-xs text-[var(--color-text-secondary)]">
-            {onlineIds.length} active
+            {onlineIds.filter((id) => String(id) !== String(user?._id)).length} active
           </span>
         </div>
 

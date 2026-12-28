@@ -212,7 +212,7 @@ export default function Layout() {
           </button>
 
           <nav aria-label="Primary navigation" className="space-y-1">
-            <NavLink to="/" end onClick={() => setDrawer(null)} className={({ isActive }) => navLinkClass(isActive && !drawer)}>
+            <NavLink to="/" end aria-label="Home" onClick={() => setDrawer(null)} className={({ isActive }) => navLinkClass(isActive && !drawer)}>
               {({ isActive }) => (
                 <>
                   <Home
@@ -236,7 +236,7 @@ export default function Layout() {
               {!collapsed && <span className="hidden rail:inline text-[15px]">Search</span>}
             </button>
 
-            <NavLink to="/explore" onClick={() => setDrawer(null)} className={({ isActive }) => navLinkClass(isActive && !drawer)}>
+            <NavLink to="/explore" aria-label="Explore" onClick={() => setDrawer(null)} className={({ isActive }) => navLinkClass(isActive && !drawer)}>
               {({ isActive }) => (
                 <>
                   <Compass
@@ -248,7 +248,7 @@ export default function Layout() {
               )}
             </NavLink>
 
-            <NavLink to="/reels" onClick={() => setDrawer(null)} className={({ isActive }) => navLinkClass(isActive && !drawer)}>
+            <NavLink to="/reels" aria-label="Reels" onClick={() => setDrawer(null)} className={({ isActive }) => navLinkClass(isActive && !drawer)}>
               {({ isActive }) => (
                 <>
                   <Clapperboard
@@ -262,6 +262,7 @@ export default function Layout() {
 
             <button
               type="button"
+              aria-label="Messages"
               onClick={() => requireAuthAction(() => {
                 setDrawer(null);
                 navigate('/messages');
